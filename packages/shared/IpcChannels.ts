@@ -8,7 +8,6 @@ export const enum IpcChannels {
   LyricsWindowMinimize = 'LyricsWindowMinimize',
   MaximizeOrUnmaximize = 'MaximizeOrUnmaximize',
   MinimizeOrUnminimize = 'MinimizeOrUnminimize',
-  MetaData = 'MetaData',
   Close = 'Close',
   Hide = 'Hide',
   LyricsWindowClose = 'LyricsWindowClose',
@@ -60,9 +59,6 @@ export interface IpcChannelsParams {
   [IpcChannels.LyricsWindowMinimize]: void
   [IpcChannels.MaximizeOrUnmaximize]: void
   [IpcChannels.MinimizeOrUnminimize]: void
-  [IpcChannels.MetaData]: {
-    track: string
-  }
   [IpcChannels.Close]: void
   [IpcChannels.Hide]: void
   [IpcChannels.LyricsWindowClose]: void
@@ -162,7 +158,6 @@ export interface IpcChannelsReturns {
   }
   [IpcChannels.SetLyricsMousePassThrough]: void
   [IpcChannels.MinimizeOrUnminimize]: void
-  [IpcChannels.MetaData]: void
   [IpcChannels.Close]: void
   [IpcChannels.Hide]: void
   [IpcChannels.IsMaximized]: boolean

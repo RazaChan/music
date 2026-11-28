@@ -81,7 +81,8 @@ class Main {
   }
 
   createTouchBar() {
-    createTouchBar(this.win!)
+    // 返回值此前被丢弃 —— Touch Bar 从未真正挂到窗口上（macOS）
+    this.win!.setTouchBar(createTouchBar(this.win!))
   }
 
   createTray() {

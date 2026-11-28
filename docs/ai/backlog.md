@@ -649,3 +649,28 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 - 单测 119 全绿；web `test:types` 0 error；desktop 维持 34 基线；lint 零新增（TitleBar 1→0）
 - CDP 冒烟 **55/55**：S14 扩展——歌词窗控制条含锁定按钮
 - **需桌面端人工验证**：点击穿透与悬停唤出的实际手感（headless 无 ipcRenderer，无法驱动 setIgnoreMouseEvents）
+
+## 26. 阶段 5 第三批落地记录（2026-11-28）—— 系统媒体集成查缺
+
+### 交付内容
+
+**MediaSession 完整化**（此前只有 metadata + action handlers）：
+- `playbackState` 随 play()/pause() 同步——缺失时 Windows SMTC / 锁屏控制无法区分播放状态
+- `setPositionState` 随 500ms 进度 tick 与 seek 更新（含 duration 有效性守卫与 InvalidStateError 容错）——缺失时系统媒体面板无进度条
+
+**Touch Bar 死链修复**（macOS）：
+- `createTouchBar` 的返回值此前被 `index.ts` 丢弃——从未 `setTouchBar`，Touch Bar 根本没挂上过
+- 按钮频道从小写字符串（'play'/'next'，渲染层无监听）改为 IpcChannels 枚举（Previous/PlayOrPause/Next/Like，均有真实监听者）
+- 移除无监听者的导航按钮（routerGo/search）与死的 'player' 图标同步监听
+- 附带收益：desktop 类型错误基线 **34 → 31**（touchBar 的 3 个隐式 any 随重写消除）；lint 2→0
+- **需 mac 人工验证**（Windows 开发机无法看到 Touch Bar）
+
+**MetaData 死链清理**：渲染层发送 track JSON 但主进程从无监听者——删除发送与通道三处定义（系统媒体元数据本就走 MediaSession）。
+
+**决策记录**：托盘 tooltip 保持纯文本（`SetTrayTooltip` 的 coverImg 参数与 `setCoverImg` 注释保留现状）——托盘图标随曲目换封面是产品决策，不在本批。
+
+### 验证
+
+- 单测 119 全绿；web 0 error；desktop 31（基线改善）；lint 零新增（touchBar 2→0）
+- CDP 冒烟 **55/55** 回归
+- SMTC 播放状态/进度条的实际观感需 Windows 桌面端人工确认（headless 无系统媒体面板）

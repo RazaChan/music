@@ -215,6 +215,7 @@ export class Player {
     this._progress = value
     _howler.seek(value)
     this._onUserSeek?.()
+    this._updateMediaSessionPosition()
   }
 
   /**
@@ -284,7 +285,10 @@ export class Player {
     // 500ms cuts valtio rerenders and IPC SyncProgress traffic by ~6x
     // vs. the old 80ms without any user-visible regression.
     this._progressInterval = setInterval(() => {
-      if (this.state === State.Playing) this._progress = _howler.seek()
+      if (this.state === State.Playing) {
+        this._progress = _howler.seek()
+        this._updateMediaSessionPosition()
+      }
     }, 500)
   }
 
@@ -573,6 +577,7 @@ export class Player {
       return
     }
     _howler.play()
+    this._updateMediaSessionPlaybackState(true)
     if (fade) {
       this.state = State.Playing
       _howler.once('play', () => {
@@ -588,6 +593,7 @@ export class Player {
    * @param {boolean} fade fade out
    */
   pause(fade: boolean = false) {
+    this._updateMediaSessionPlaybackState(false)
     if (fade) {
       _howler.fade(this._volume, 0, PLAY_PAUSE_FADE_DURATION)
       this.state = State.Paused
@@ -883,6 +889,38 @@ export class Player {
     navigator.mediaSession.setActionHandler('seekto', event => {
       if (event.seekTime) this.progress = event.seekTime
     })
+  }
+
+  /**
+   * 系统媒体面板（SMTC / 锁屏控制）的播放状态 —— 缺失时系统侧无法
+   * 区分播放/暂停，媒体键行为也不可预期。
+   */
+  private _updateMediaSessionPlaybackState(playing: boolean) {
+    if ('mediaSession' in navigator === false) return
+    try {
+      navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /**
+   * 系统媒体面板的进度条（setPositionState）—— 缺失时 SMTC 无进度显示。
+   * 随 500ms 进度 tick 与 seek 更新。
+   */
+  private _updateMediaSessionPosition() {
+    if ('mediaSession' in navigator === false || !this.track?.dt) return
+    const duration = this.track.dt / 1000
+    if (!Number.isFinite(duration) || duration <= 0) return
+    try {
+      navigator.mediaSession.setPositionState({
+        duration,
+        playbackRate: 1,
+        position: Math.min(Math.max(this.liveCurrentTime(), 0), duration),
+      })
+    } catch {
+      /* 音频尚未加载完成时 setPositionState 可能抛 InvalidStateError */
+    }
   }
 
   private async _updateMediaSessionMetaData() {
