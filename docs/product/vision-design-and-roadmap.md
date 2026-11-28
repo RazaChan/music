@@ -423,8 +423,39 @@ Discover 初期不需要复杂算法，优先利用现有推荐接口改善控�
 
 决策确定后，应更新状态并记录日期；不要只在 Issue、聊天或代码注释中留下隐性的产品约定。
 
-## 11. 文档维护方式
+## 11. 后续方向（2026-11-28 规划）
 
+阶段 1–5 全部完成后（18 个 commit、119 单测、55 项冒烟），后续按四条线推进，推荐顺序 B → A → C/D：
+
+### 方向 B：质量基建（推荐最先做）
+
+把本轮迭代的临时资产变成项目资产：
+
+- **冒烟脚本入仓**：55 项 CDP 冒烟脚本目前仍在 `%TEMP%`（`smoke-player-restore.mjs`），是最大的资产流失风险——移入 `scripts/smoke/`，附 README（含 backlog §19–20 的排障经验），并沉淀本次积累的全部经验（条件轮询、焦点保证、可信键盘事件、预热）
+- **CI**：GitHub Actions 跑单测 + 类型检查 + lint 增量（冒烟依赖本机 dev 环境，暂缓入 CI）
+- **desktop 类型错误清零**：31 个既存错误（youtube 16 / build 脚本 11 / db 3 / ipcMain 1），一类一个 commit
+- **server 测试基建**与**组件测试**（Testing Library）——目前两端为零
+
+### 方向 A：交付与发布
+
+- 执行 [`../qa/manual-verification-checklist.md`](../qa/manual-verification-checklist.md)（9 个分区约 40 项）
+- `agents/project-overview-local-setup` → dev 的 PR 合入
+- 版本发布：electron-builder 打包、release notes（按本路线图的阶段叙述组织）
+
+### 方向 C：产品深水区（路线图遗留池，按需求驱动）
+
+- 歌单内排序 / 批量添加移除（`playlist_tracks` API 已具备）
+- 搜索增加 MV / 视频类型；Discover 推荐理由（来源歌单溯源需管线改造）
+- 桌面离线识别（缓存+下载均已落盘）、下载目录自定义
+- 本地文件库——维持"真实需求验证后再评估"的约定
+
+### 方向 D：性能与稳定性
+
+- 启动性能审计（首屏时间、模块图）；内存画像复查（缓存流式化后）
+- 上游脆弱性预案：`@unblockneteasemusic` / `ytdl-core` 失效时的降级体验与错误提示
+- Sentry 错误分诊例行化
+
+## 12. 文档维护方式
 - 本文只维护产品方向、体验契约和阶段优先级。
 - 具体 bug、测试基线和工程禁区维护在 [`../ai/backlog.md`](../ai/backlog.md)。
 - 当前请求链路、双端实现和架构边界维护在 [`../ai/architecture.md`](../ai/architecture.md)。
