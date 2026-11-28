@@ -9,7 +9,9 @@
     "build": "tsc && cp -r src/migrations dist/packages/server/src/",
     "watch": "tsc -w",
     "dev": "npm run build && concurrently -k -p \"[{name}]\" -n \"TypeScript,App\" -c \"yellow.bold,cyan.bold\" \"npm:watch\" \"npm:dev:start\"",
-    "dev:start": "fastify start --port 35530 --address 0.0.0.0 -l info dist/packages/server/src/app.js"
+    "dev:start": "fastify start --port 35530 --address 0.0.0.0 -l info dist/packages/server/src/app.js",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "keywords": [],
   "author": "",
@@ -39,6 +41,7 @@
     "fastify-tsconfig": "^1.0.1",
     "prisma": "^6.19.3",
     "ts-node": "^10.9.2",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "4.1.10"
   }
 }

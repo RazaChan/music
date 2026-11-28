@@ -730,3 +730,31 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 - lint 零新增（youtube.ts 2→1）；dev watch 重建后 42710 健康
 
 **desktop `test:types` 现为 0 error —— 三端类型基线全部干净。**
+
+## 30. 方向 B 第四批落地记录（2026-11-28）—— server / 组件测试基建（方向 B 完成）
+
+### 交付内容
+
+**server 测试基建**（此前 0 测试、无 test 脚本）：
+- vitest 4.1.10（与 web 对齐）+ `test` / `test:watch` 脚本
+- 首批用例：阶段 2 镜像过去的 `audioRange` / `audioSchema` 同构测试（11 用例）——**同构双实现的测试也保持镜像**，改任一端两端同改
+- `tsconfig` 构建排除 `test`（测试不进产物）+ `vitest.config.ts` 只扫 `test/**`（防 dist 编译产物被当测试跑——tsc watch 会把测试编进 dist，实测踩到）
+
+**组件测试基建**（web，此前零组件测试）：
+- @testing-library/react + dom；示范 `test/components/Dialogs.test.tsx`（4 用例）
+- 沉淀两条本仓约定：① `react-i18next` 轻量 mock 的 `t` 需同时支持函数与**模板标签**两种调用形态；② vitest 未开 globals 时 RTL 自动清理不注册，必须显式 `afterEach(cleanup)`——否则 AnimatePresence 退出残留导致跨用例 DOM 污染
+
+**CI**：server 单测加入门禁。门禁全景：三端单测 + 三端类型。
+
+### 验证
+
+- server 2 文件 / 11 用例全绿、`tsc --noEmit` 0 error
+- web 14 文件 / **123** 用例全绿（+4 组件）、`test:types` 0 error
+- lint 零新增；依赖安装均用 `--ignore-scripts`（规避本机原生绑定重编译坑，见记忆）
+
+### 方向 B 完成度
+
+- ✅ 冒烟套件入仓（§27，`pnpm smoke` 55 项）
+- ✅ CI 测试门禁（§28，现含三端单测 + 三端类型）
+- ✅ desktop 类型清零（§29，31 → 0）
+- ✅ server / 组件测试基建（本节）

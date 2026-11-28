@@ -1,7 +1,7 @@
 name: CI
 
 # 测试门禁（与 build-*.yml 的打包发布互补）：
-#   - web / desktop 单元测试（vitest run，非 watch）
+#   - web / desktop / server 单元测试（vitest run，非 watch）
 #   - web / desktop / server 类型检查（desktop 基线已于 §29 清零）
 # 有意不入门禁（见 docs/ai/backlog.md §28 决策）：
 #   - 全量 lint：既存红灯，本地走"与 HEAD 对比零新增"流程
@@ -44,6 +44,9 @@ jobs:
 
       - name: Desktop unit tests
         run: pnpm --filter desktop exec vitest run
+
+      - name: Server unit tests
+        run: pnpm --filter server exec vitest run
 
       - name: Web type check
         run: pnpm --filter web test:types
