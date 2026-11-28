@@ -48,6 +48,12 @@ jobs:
       - name: Server unit tests
         run: pnpm --filter server exec vitest run
 
+      # --ignore-scripts 跳过了 prisma 的 postinstall generate —— 全新克隆上
+      # @prisma/client 只有占位存根（.prisma/client 不存在），server tsc 会报
+      # 模块缺失。类型检查前显式生成（generate 缺引擎时会自行下载，CI 有网）。
+      - name: Generate Prisma client
+        run: pnpm --filter server exec prisma generate
+
       - name: Web type check
         run: pnpm --filter web test:types
 
