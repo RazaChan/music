@@ -84,7 +84,22 @@ export interface CloudSearchResponse {
     // type=1000 (Playlist)
     playlistCount?: number
     playlists?: Playlist[]
+    // type=1004 (Mv)
+    mvCount?: number
+    mvs?: SearchMv[]
   }
+}
+
+/** 搜索到的 MV（cloudsearch type=1004 的 result.mvs 条目，仅声明用到的字段） */
+export interface SearchMv {
+  id: number
+  name: string
+  cover?: string
+  imgurl?: string
+  artistName?: string
+  /** 毫秒 */
+  duration?: number
+  playCount?: number
 }
 
 // 搜索多重匹配

@@ -798,3 +798,17 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 - 单测 123 全绿；`test:types` 0 error；lint 零新增
 - 真实移除链路需登录人工验证（与歌单管理同批遗留）
 - 分支已与合并后的 dev 同步（fast-forward 至 PR #4 merge）
+
+## 33. 方向 C 第二批落地记录（2026-11-29）—— MV 搜索类型
+
+### 交付内容
+
+- 搜索页新增「MV」tab（`SearchTypes.Mv`=1004，类型定义早已存在、UI 首次消费）：结果以封面卡片网格呈现（封面 16:9 / 名称 / 艺人 / 时长角标），点击经 `uiStates.playingVideoID` 打开全局 VideoPlayer（与 Artist 页 MV 同一入口）
+- `CloudSearchResponse` 补 `mvs`/`mvCount` 字段与 `SearchMv` 最小结构类型
+- 懒加载同款模式（仅 all/mvs tab 发请求，计入 queries 聚合的加载/错误/重试）
+
+### 验证
+
+- 单测 123 全绿；`test:types` 0 error；lint 零新增
+- CDP 冒烟 **56/56**：新增场景 15——真实搜索"周杰伦"切 MV tab 网格渲染
+- MV 实际播放画面需人工确认（headless 不做视频播放断言）

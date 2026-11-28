@@ -99,7 +99,8 @@
     "error": "加载失败，请重试",
     "retry": "重试",
     "history": "搜索历史",
-    "clear-history": "清空"
+    "clear-history": "清空",
+    "mv": "MV"
   },
   "my": {
     "xxxs-liked-tracks": "{{nickname}}喜欢的音乐",

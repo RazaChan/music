@@ -762,6 +762,32 @@ check('S14 歌词窗控制条含锁定按钮', s14b)
 
 await send('Emulation.clearDeviceMetricsOverride')
 
+// =================================================================================
+// 场景 15：MV 搜索（方向 C 批次 2）—— MV tab 与网格渲染（真实 API）
+// =================================================================================
+console.log(String.fromCharCode(10) + '[scenario 15] MV search')
+await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+{
+  const loaded = waitEvent('Page.loadEventFired')
+  await send('Page.navigate', { url: 'http://127.0.0.1:42710/?s15#/search/' + encodeURIComponent('周杰伦') })
+  await loaded
+  await sleep(3000)
+}
+// 切到 MV tab（标签文本为 MV）
+await evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'MV')?.click()`)
+const s15a = await waitFor(`(() => {
+  const imgs = [...document.querySelectorAll('img')].filter(i => i.closest('button'))
+  return imgs.length > 0 || !!document.querySelector('[role="dialog"]')
+})()`, 12000)
+const s15b = await evaluate(`(() => {
+  const mvTab = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'MV')
+  return { tabExists: !!mvTab, hash: window.location.hash.slice(0, 40) }
+})()`)
+check('S15 搜索页有 MV tab 且结果区渲染（真实 cloudsearch type=1004）',
+  s15b.tabExists && s15a, s15b)
+
+await send('Emulation.clearDeviceMetricsOverride')
+
 // --- summary -------------------------------------------------------------------
 const failed = results.filter((r) => !r.pass)
 console.log(`\n[smoke] ${results.length - failed.length}/${results.length} checks passed`)

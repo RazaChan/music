@@ -99,7 +99,8 @@
     "error": "Something went wrong, please retry",
     "retry": "Retry",
     "history": "Recent searches",
-    "clear-history": "Clear"
+    "clear-history": "Clear",
+    "mv": "MV"
   },
   "my": {
     "xxxs-liked-tracks": "{{nickname}}'s Liked Tracks",

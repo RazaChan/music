@@ -18,8 +18,10 @@ import {
   useSearchResults,
   useSearchTracksInfinite,
 } from '@/web/api/hooks/useSearch'
+import { SearchMv } from '@/shared/api/Search'
+import uiStates from '@/web/states/uiStates'
 
-type SearchTab = 'all' | 'tracks' | 'artists' | 'albums' | 'playlists'
+type SearchTab = 'all' | 'tracks' | 'artists' | 'albums' | 'playlists' | 'mvs'
 
 const TAB_LABEL_KEYS: Record<SearchTab, string> = {
   all: 'search.all',
@@ -27,6 +29,7 @@ const TAB_LABEL_KEYS: Record<SearchTab, string> = {
   artists: 'search.artist',
   albums: 'search.album',
   playlists: 'search.playlist',
+  mvs: 'search.mv',
 }
 
 const TRACKS_PREVIEW_COUNT = 30
@@ -78,6 +81,46 @@ const Albums = ({ albums }: { albums: Album[] }) => {
         </div>
       ))}
     </>
+  )
+}
+
+/** 搜索结果 MV 卡片：点击经全局 VideoPlayer 播放（与 Artist 页 MV 同一入口） */
+const MvGrid = ({ mvs }: { mvs: SearchMv[] }) => {
+  const formatDuration = (ms?: number) => {
+    if (!ms) return ''
+    const total = Math.round(ms / 1000)
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+  }
+  return (
+    <div className='grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4'>
+      {mvs.map(mv => (
+        <button
+          key={mv.id}
+          onClick={() => (uiStates.playingVideoID = String(mv.id))}
+          className='group text-left'
+        >
+          <div className='relative overflow-hidden rounded-12'>
+            <Image
+              src={resizeImage(mv.cover || mv.imgurl || '', 'md')}
+              className='aspect-video w-full object-cover transition-transform duration-300 group-hover:scale-105'
+              animation={false}
+              placeholder={false}
+            />
+            {mv.duration ? (
+              <span className='absolute bottom-1.5 right-1.5 rounded-full bg-black/60 px-2 py-0.5 text-12 font-bold text-white'>
+                {formatDuration(mv.duration)}
+              </span>
+            ) : null}
+          </div>
+          <div className='mt-1.5 line-clamp-1 text-14 font-bold'>{mv.name}</div>
+          {mv.artistName && (
+            <div className='line-clamp-1 text-12 font-medium text-black/40 dark:text-white/40'>
+              {mv.artistName}
+            </div>
+          )}
+        </button>
+      ))}
+    </div>
   )
 }
 
@@ -192,8 +235,9 @@ const Search = () => {
   const artistQuery = useSearchResults(keywords, 'Artist', 30, activeTab === 'all' || activeTab === 'artists')
   const albumQuery = useSearchResults(keywords, 'Album', 30, activeTab === 'all' || activeTab === 'albums')
   const playlistQuery = useSearchResults(keywords, 'Playlist', 50, activeTab === 'all' || activeTab === 'playlists')
+  const mvQuery = useSearchResults(keywords, 'Mv', 30, activeTab === 'all' || activeTab === 'mvs')
 
-  const queries = [bestMatchQuery, tracksQuery, artistQuery, albumQuery, playlistQuery]
+  const queries = [bestMatchQuery, tracksQuery, artistQuery, albumQuery, playlistQuery, mvQuery]
   const isFetching = queries.some(q => q.isFetching)
   const hasAnyData = queries.some(q => q.data !== undefined)
   const hasError = queries.some(q => q.isError)
@@ -215,6 +259,7 @@ const Search = () => {
   const artists = artistQuery.data?.result?.artists ?? []
   const albums = albumQuery.data?.result?.albums ?? []
   const playlists = playlistQuery.data?.result?.playlists ?? []
+  const mvs = mvQuery.data?.result?.mvs ?? []
 
   // 最佳匹配
   const bestMatch = useMemo(() => {
@@ -295,7 +340,7 @@ const Search = () => {
     [handlePlayTracks, playHint]
   )
 
-  const tabs: SearchTab[] = ['all', 'tracks', 'artists', 'albums', 'playlists']
+  const tabs: SearchTab[] = ['all', 'tracks', 'artists', 'albums', 'playlists', 'mvs']
 
   return (
     <div>
@@ -475,6 +520,19 @@ const Search = () => {
             <SectionError onRetry={playlistQuery.refetch} />
           ) : (
             <CoverRowVirtual playlists={playlists} />
+          )}
+        </div>
+      )}
+
+      {!showInitialLoader && !showEmptyState && activeTab === 'mvs' && (
+        <div>
+          <SectionHeader title={t`search.mv`} />
+          {mvQuery.isError ? (
+            <SectionError onRetry={mvQuery.refetch} />
+          ) : mvs.length === 0 ? (
+            <div className='py-10 text-center text-14 font-bold opacity-50'>{t`search.no-results`}</div>
+          ) : (
+            <MvGrid mvs={mvs} />
           )}
         </div>
       )}
