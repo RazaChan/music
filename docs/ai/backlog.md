@@ -758,3 +758,25 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 - ✅ CI 测试门禁（§28，现含三端单测 + 三端类型）
 - ✅ desktop 类型清零（§29，31 → 0）
 - ✅ server / 组件测试基建（本节）
+
+## 31. CI 首跑诊断与修复记录（2026-11-28）
+
+### 诊断路径（无 gh / 无 MCP 的情况下）
+
+1. **公开仓库的 Actions REST API 无需认证**：`GET /repos/{owner}/{repo}/actions/runs` 查运行状态、`/runs/{id}/jobs` 查失败步骤（本例：仅 "Server type check" 失败，三端单测与 web/desktop 类型全过）
+2. **日志端点需要认证**（`/jobs/{id}/logs` 403）——靠失败步骤 + 环境差异推理定位
+
+### 根因与修复
+
+`--ignore-scripts` 安装跳过了 prisma 的 postinstall generate——**全新克隆**上 `@prisma/client` 只有占位存根（`node_modules/.prisma/client` 不存在），server tsc 报模块缺失。本机因历史 post-install 已生成所以一直绿——典型"本地绿 CI 红"。
+
+修复：CI 在 server 类型检查前加 `pnpm --filter server exec prisma generate`（generate 缺引擎时自行下载，CI 有网）。
+
+### 结果
+
+`7cac87a` 的 CI 运行 **success**（API 轮询确认）。CI 门禁全绿：三端单测 + 三端类型 + Prisma 生成。
+
+### 经验
+
+- CI 环境差异排查优先级：**fresh clone 差异**（生成物、未跟踪文件）> OS 差异 > 版本差异
+- 用 `--ignore-scripts` 提速的代价：所有 postinstall 生成物（prisma client、原生绑定）都要在需要处显式补步骤
