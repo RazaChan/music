@@ -780,3 +780,21 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 
 - CI 环境差异排查优先级：**fresh clone 差异**（生成物、未跟踪文件）> OS 差异 > 版本差异
 - 用 `--ignore-scripts` 提速的代价：所有 postinstall 生成物（prisma client、原生绑定）都要在需要处显式补步骤
+
+## 32. 方向 C 第一批落地记录（2026-11-28）—— 歌单内歌曲移除
+
+### 交付内容
+
+- **从歌单删除**：曲目右键菜单新增「从歌单中删除」——仅在**自建歌单的详情页**内出现（双重门：当前路由解析出歌单 id + 该 id 属于 myPlaylists），调用 `/playlist/tracks?op=del`（与既有添加同端点镜像封装），成功后前缀失效歌单详情查询（活跃观察者自动 refetch）
+- 至此歌单管理闭环：新建 / 重命名 / 删除歌单 + 添加 / 移除歌曲
+
+### 探明但未做（记录）
+
+- **歌单内排序**：上游 `song_order_update` 模块存在（POST /song/order/update），但排序需要拖拽 UI，而曲目列表是虚拟化的（Virtuoso + drag-drop 复杂度高）——留待有明确需求时单独批次
+- 批量添加/移除：依赖多选基础设施，同上
+
+### 验证
+
+- 单测 123 全绿；`test:types` 0 error；lint 零新增
+- 真实移除链路需登录人工验证（与歌单管理同批遗留）
+- 分支已与合并后的 dev 同步（fast-forward 至 PR #4 merge）

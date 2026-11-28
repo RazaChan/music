@@ -194,7 +194,8 @@
     "add-to-library": "Add to library",
     "remove-from-library": "Remove from library",
     "copy-r3playx-link": "Copy R3PLAYX Link",
-    "download": "Download"
+    "download": "Download",
+    "remove-from-playlist": "Remove from playlist"
   },
   "toast": {},
   "artist": {

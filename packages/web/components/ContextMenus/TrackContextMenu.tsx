@@ -4,7 +4,7 @@ import contextMenus, { closeContextMenu } from '@/web/states/contextMenus'
 import { AnimatePresence } from 'framer-motion'
 import toast from 'react-hot-toast'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useCopyToClipboard } from 'react-use'
 import { useSnapshot } from 'valtio'
 import BasicContextMenu from './BasicContextMenu'
@@ -14,7 +14,7 @@ import { useIsLoggedIn } from '@/web/api/hooks/useUser'
 import uiStates from '@/web/states/uiStates'
 import { useMemo, useRef } from 'react'
 import CoverRow from '@/web/components/CoverRow'
-import useUserPlaylists from '@/web/api/hooks/useUserPlaylists'
+import useUserPlaylists, { useMutationRemoveSongFromPlaylist } from '@/web/api/hooks/useUserPlaylists'
 import useUser from '@/web/api/hooks/useUser'
 import Image from '../Image'
 import { resizeImage } from '@/web/utils/common'
@@ -65,6 +65,14 @@ const TrackContextMenu = () => {
   const likeATrack = useMutationLikeATrack()
   const loggedIn = useIsLoggedIn()
   const { data: playlists } = useUserPlaylists()
+  const location = useLocation()
+  const removeSong = useMutationRemoveSongFromPlaylist()
+  // 当前位于某个歌单详情页时解析其 id（用于"从歌单删除"入口）
+  const currentPlaylistId = useMemo(() => {
+    const source = location.hash || location.pathname
+    const match = source.match(new RegExp('^#?/playlist/(\\d+)'))
+    return match ? Number(match[1]) : null
+  }, [location])
   const myPlaylists = useMemo(
     () => playlists?.playlist?.slice(1).filter(p => p.userId === user?.data?.account?.id),
     [playlists, user]
@@ -165,6 +173,20 @@ const TrackContextMenu = () => {
                 },
               ],
             },
+            // 从歌单删除：仅在"自建歌单的详情页"内出现（阶段 4 歌单管理补全）
+            ...(currentPlaylistId && myPlaylists?.some(p => p.id === currentPlaylistId)
+              ? [
+                  {
+                    type: 'item' as const,
+                    label: t`context-menu.remove-from-playlist`,
+                    onClick: () =>
+                      removeSong.mutate({
+                        pid: currentPlaylistId,
+                        trackId: Number(dataSourceID),
+                      }),
+                  },
+                ]
+              : []),
             // Download entry is opt-in: hidden unless the user enables it in
             // settings (`showDownloadActions`, default off).
             ...(showDownloadActions

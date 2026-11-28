@@ -125,6 +125,20 @@ export function addSongToPlayList(
   })
 }
 
+// 从歌单移除歌曲（仅自建歌单；与 addSongToPlayList 同端点、op=del）
+export function removeSongFromPlayList(
+  params: AddSongToPlayListParams
+): Promise<AddSongToPlayListResponse> {
+  return request({
+    url: '/playlist/tracks',
+    method: 'get',
+    params: {
+      ...params,
+      timestamp: Date.now(),
+    },
+  })
+}
+
 // 新建歌单
 export function createPlaylist(name: string): Promise<{ code: number; playlist?: { id: number } }> {
   return request({

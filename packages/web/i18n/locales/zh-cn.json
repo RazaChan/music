@@ -76,7 +76,7 @@
     "added-to-playlist": "已添加到歌单",
     "remove-from-liked-tracks": "已从喜欢的歌曲中移除",
     "removed-from-library": "已从音乐库中移除",
-    "removed-from-playlist": "已从歌单中移除",
+    "removed-from-playlist": "已从歌单移除",
     "download-started": "开始下载",
     "download-failed": "下载失败（可能无可用音源）",
     "playlist-created": "歌单已创建",
@@ -194,7 +194,8 @@
     "add-to-library": "添加到音乐库",
     "remove-from-library": "从音乐库中移除",
     "copy-r3playx-link": "复制R3PLAYX链接",
-    "download": "下载"
+    "download": "下载",
+    "remove-from-playlist": "从歌单中删除"
   },
   "toast": {},
   "artist": {

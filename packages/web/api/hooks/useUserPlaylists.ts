@@ -3,6 +3,7 @@ import {
   deletePlaylist,
   fetchPlaylist,
   likeAPlaylist,
+  removeSongFromPlayList,
   updatePlaylistName,
 } from '@/web/api/playlist'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -182,6 +183,26 @@ export const useMutationDeletePlaylist = () => {
     onSuccess: () => {
       reactQueryClient.invalidateQueries({ queryKey: [UserApiNames.FetchUserPlaylists, uid] })
       toast.success(i18n.t('toasts.playlist-deleted'))
+    },
+    onError: () => toast.error(i18n.t('toasts.playlist-manage-failed')),
+  })
+}
+
+export const useMutationRemoveSongFromPlaylist = () => {
+  return useMutation({
+    mutationFn: async ({ pid, trackId }: { pid: number; trackId: number }) => {
+      const response = await removeSongFromPlayList({
+        op: 'del',
+        pid,
+        tracks: String(trackId),
+      })
+      if (response?.code !== 200) throw new Error(`remove track failed: ${response?.code}`)
+      return response
+    },
+    onSuccess: () => {
+      // 前缀失效所有歌单详情（当前打开的会被活跃观察者自动 refetch）
+      reactQueryClient.invalidateQueries({ queryKey: [PlaylistApiNames.FetchPlaylist] })
+      toast.success(i18n.t('toasts.removed-from-playlist'))
     },
     onError: () => toast.error(i18n.t('toasts.playlist-manage-failed')),
   })
