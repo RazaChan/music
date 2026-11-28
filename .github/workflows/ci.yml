@@ -49,5 +49,8 @@ jobs:
       - name: Web type check
         run: pnpm --filter web test:types
 
+      - name: Desktop type check
+        run: pnpm --filter desktop test:types
+
       - name: Server type check
         run: pnpm --filter server exec tsc --noEmit

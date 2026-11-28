@@ -4,6 +4,37 @@ import axios, { AxiosProxyConfig } from 'axios'
 import store from './store'
 import { HttpProxyAgent } from 'http-proxy-agent'
 
+// YouTube 搜索结果页 ytInitialData 的最小结构（仅声明用到的字段）
+interface YtText {
+  runs?: { text: string }[]
+  simpleText?: string
+}
+interface YtVideoRenderer {
+  videoId?: string
+  title?: YtText
+  lengthText?: YtText
+}
+interface YtSearchItem {
+  videoRenderer?: YtVideoRenderer
+  playlistRenderer?: unknown
+  channelRenderer?: unknown
+  richItemRenderer?: { content?: YtSearchItem }
+}
+interface YtSearchData {
+  contents: {
+    twoColumnSearchResultsRenderer: {
+      primaryContents: {
+        sectionListRenderer?: {
+          contents: { itemSectionRenderer?: { contents: YtSearchItem[] } }[]
+        }
+        richGridRenderer?: {
+          contents: { richItemRenderer?: { content?: YtSearchItem } }[]
+        }
+      }
+    }
+  }
+}
+
 class YoutubeDownloader {
   constructor() {
     //
@@ -17,7 +48,9 @@ class YoutubeDownloader {
     }[]
   > {
     let proxy: AxiosProxyConfig | false = false
-    const httpProxyForYouTubeSettings = store.get('settings.httpProxyForYouTube')
+    const httpProxyForYouTubeSettings = store.get('settings.httpProxyForYouTube') as
+      | { proxy?: string }
+      | undefined
     if (httpProxyForYouTubeSettings) {
       const youtubeProxy = httpProxyForYouTubeSettings?.proxy
       // const host = store.get('settings.httpProxyForYouTube.host') as string | undefined
@@ -58,33 +91,38 @@ class YoutubeDownloader {
     }
 
     // @credit https://www.npmjs.com/package/@yimura/scraper
-    function _parseData(data) {
-      const results = {
+    function _parseData(data: YtSearchItem[]) {
+      const results: {
+        channels: unknown[]
+        playlists: unknown[]
+        streams: unknown[]
+        videos: { duration: number; id: string; title: string }[]
+      } = {
         channels: [],
         playlists: [],
         streams: [],
         videos: [],
       }
 
-      const isVideo = item => item.videoRenderer && item.videoRenderer.lengthText
-      const getVideoData = item => {
+      const isVideo = (item: YtSearchItem) => item.videoRenderer && item.videoRenderer.lengthText
+      const getVideoData = (item: YtSearchItem) => {
         const vRender = item.videoRenderer
-        const compress = key => {
-          return (key && key['runs'] ? key['runs'].map(v => v.text) : []).join('')
+        const compress = (key?: YtText) => {
+          return (key && key['runs'] ? key['runs'].map((v: { text: string }) => v.text) : []).join('')
         }
-        const parseDuration = vRender => {
-          if (!vRender.lengthText?.simpleText) return 0
+        const parseDuration = (vRender?: YtVideoRenderer) => {
+          if (!vRender?.lengthText?.simpleText) return 0
 
           const nums = vRender.lengthText.simpleText.split(':')
-          let time = nums.reduce((a, t) => 60 * a + +t) * 1e3
+          const time = nums.reduce((a: number, t: string) => 60 * a + +t, 0) * 1e3
 
           return time
         }
 
         return {
           duration: parseDuration(vRender),
-          id: vRender.videoId,
-          title: compress(vRender.title),
+          id: vRender?.videoId ?? '',
+          title: compress(vRender?.title),
         }
       }
 
@@ -95,31 +133,32 @@ class YoutubeDownloader {
       return results
     }
 
-    function _extractData(json) {
-      json = json.contents.twoColumnSearchResultsRenderer.primaryContents
+    function _extractData(initialData: YtSearchData): YtSearchItem[] {
+      const json = initialData.contents.twoColumnSearchResultsRenderer.primaryContents
 
-      let contents = []
+      let contents: YtSearchItem[] = []
 
       if (json.sectionListRenderer) {
-        contents = json.sectionListRenderer.contents
-          .filter(item =>
-            item?.itemSectionRenderer?.contents.filter(
-              x => x.videoRenderer || x.playlistRenderer || x.channelRenderer
+        contents =
+          json.sectionListRenderer.contents
+            .filter(item =>
+              item?.itemSectionRenderer?.contents.filter(
+                (x: YtSearchItem) => x.videoRenderer || x.playlistRenderer || x.channelRenderer
+              )
             )
-          )
-          .shift().itemSectionRenderer.contents
+            .shift()?.itemSectionRenderer?.contents ?? []
       }
 
       if (json.richGridRenderer) {
         contents = json.richGridRenderer.contents
           .filter(item => item.richItemRenderer && item.richItemRenderer.content)
-          .map(item => item.richItemRenderer.content)
+          .map(item => item.richItemRenderer?.content as YtSearchItem)
       }
 
       return contents
     }
 
-    function _getSearchData(webPage: string) {
+    function _getSearchData(webPage: string): YtSearchData {
       const startString = 'var ytInitialData = '
       const start = webPage.indexOf(startString)
       const end = webPage.indexOf(';</script>', start)
@@ -127,7 +166,7 @@ class YoutubeDownloader {
       const data = webPage.substring(start + startString.length, end)
 
       try {
-        return JSON.parse(data)
+        return JSON.parse(data) as YtSearchData
       } catch (e) {
         throw new Error(
           'Failed to parse YouTube search data. YouTube might have updated their site or no results returned.'
@@ -185,10 +224,13 @@ class YoutubeDownloader {
 
       console.time('[youtube] getInfo')
 
-      const httpProxyForYouTubeSettings = store.get('settings.httpProxyForYouTube')
-      const agent = new HttpProxyAgent(httpProxyForYouTubeSettings?.proxy)
+      const httpProxyForYouTubeSettings = store.get('settings.httpProxyForYouTube') as
+        | { proxy?: string }
+        | undefined
+      // 仅在配置了代理时创建 agent（原实现对 undefined 也建 agent，本就无效）
+      const proxyUrl = httpProxyForYouTubeSettings?.proxy
       const info = await ytdl.getInfo(video.id, {
-        requestOptions: { agent },
+        requestOptions: proxyUrl ? { agent: new HttpProxyAgent(proxyUrl) } : {},
       })
       console.timeEnd('[youtube] getInfo')
       if (!info) return null
