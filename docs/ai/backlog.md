@@ -686,3 +686,27 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 ### 验证
 
 `pnpm smoke` 从仓库路径 55/55 全绿（dev 预热后）。
+
+## 28. 方向 B 第二批落地记录（2026-11-28）—— CI 测试门禁
+
+### 交付内容
+
+`.github/workflows/ci.yml`（与既有 build-*.yml 打包发布流互补）：
+
+- **触发**：push 到 `dev` / `agents/**`，以及指向 dev 的 PR
+- **门禁**：web 单测、desktop 单测（均 `vitest run`，非 watch）、web 类型（0 error 基线）、server 类型（0 error 基线）
+- **安装策略**：`pnpm install --frozen-lockfile --ignore-scripts`——单测全部是纯函数（web jsdom / desktop 纯逻辑），不依赖 better-sqlite3/electron 原生绑定；跳过原生构建把安装压到几十秒并避开 CI 原生环境坑
+- Node 22（engines >=22.12）、pnpm 版本取自 `packageManager` 字段
+
+### 有意不入门禁（决策记录）
+
+| 项 | 原因 | 解除条件 |
+|---|---|---|
+| desktop 类型检查 | 31 个既存错误 | 方向 B 清零后加回 |
+| 全量 lint | 既存红灯 | 本地维持"与 HEAD 对比零新增"流程 |
+| CDP 冒烟 | 依赖本机 dev 环境 + Windows 浏览器路径 | 如需入 CI 先做 Linux 浏览器候选与 dev 编排 |
+
+### 验证
+
+本地：YAML 基础校验通过；四个门禁命令均与本地绿态一一对应（119 web + 40 desktop 单测、双端 tsc）。
+**首次真实运行需在 GitHub 上确认**（本机无 gh/MCP）——push 后在 Actions 页查看；若 install 或某步骤在 Linux 上有环境差异，按日志修正。
