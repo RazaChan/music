@@ -1,7 +1,10 @@
-import { build, context } from 'esbuild'
+import { build, context, BuildOptions } from 'esbuild'
 import ora from 'ora'
 import { builtinModules } from 'module'
 import electron from 'electron'
+
+// electron 包在 Node 上下文 default export 是二进制路径字符串，类型却是 API 命名空间
+const electronBinaryPath = electron as unknown as string
 import { spawn } from 'child_process'
 import path from 'path'
 import waitOn from 'wait-on'
@@ -13,7 +16,7 @@ const isDev = process.env.NODE_ENV === 'development'
 const env = dotenv.config({
   path: path.resolve(process.cwd(), '../../.env'),
 })
-const envForEsbuild = {}
+const envForEsbuild: Record<string, string> = {}
 Object.entries(env.parsed || {}).forEach(([key, value]) => {
   envForEsbuild[`process.env.${key}`] = `"${value}"`
 })
@@ -23,7 +26,7 @@ const argv = minimist(process.argv.slice(2))
 const TAG = '[script/build.main.ts]'
 const spinner = ora(`${TAG} Main Process Building...`)
 
-const options = {
+const options: BuildOptions = {
   entryPoints: ['./main/index.ts', './main/rendererPreload.ts'],
   outdir: './dist',
   platform: 'node',
@@ -40,7 +43,7 @@ const options = {
 }
 
 const runApp = () => {
-  return spawn(electron, [path.resolve(process.cwd(), './dist/index.js')], {
+  return spawn(electronBinaryPath, [path.resolve(process.cwd(), './dist/index.js')], {
     stdio: 'inherit',
     env: {
       ...process.env,
@@ -55,12 +58,12 @@ if (argv.watch) {
       resources: [`http://127.0.0.1:${process.env.ELECTRON_WEB_SERVER_PORT}/index.html`],
       timeout: 30000,
     },
-    err => {
+    (err: Error | null) => {
       if (err) {
         console.log(err)
         process.exit(1)
       } else {
-        let child
+        let child: import('child_process').ChildProcess | undefined
         // esbuild 0.17+ replaced build({watch}) with the context() API;
         // rebuild notification goes through an onEnd plugin.
         context({

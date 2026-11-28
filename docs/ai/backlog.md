@@ -674,3 +674,109 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 - 单测 119 全绿；web 0 error；desktop 31（基线改善）；lint 零新增（touchBar 2→0）
 - CDP 冒烟 **55/55** 回归
 - SMTC 播放状态/进度条的实际观感需 Windows 桌面端人工确认（headless 无系统媒体面板）
+
+## 27. 方向 B 第一批落地记录（2026-11-28）—— 冒烟套件入仓
+
+### 交付内容
+
+- **`scripts/smoke/smoke.mjs`**：55 项 CDP 冒烟从 `%TEMP%` 移入仓库（消除最大资产流失风险），头注释更新为 14 场景全景 + 前置条件 + 排障索引
+- **`scripts/smoke/README.md`**：运行方式（含冷启动预热）、场景清单表、六条改前必读经验（条件轮询 / 可信键盘事件 / 焦点保证 / 整页加载 / 静态页种子 / 防节流 flags）、新场景添加指南
+- 根 `package.json` 新增 `pnpm smoke`
+
+### 验证
+
+`pnpm smoke` 从仓库路径 55/55 全绿（dev 预热后）。
+
+## 28. 方向 B 第二批落地记录（2026-11-28）—— CI 测试门禁
+
+### 交付内容
+
+`.github/workflows/ci.yml`（与既有 build-*.yml 打包发布流互补）：
+
+- **触发**：push 到 `dev` / `agents/**`，以及指向 dev 的 PR
+- **门禁**：web 单测、desktop 单测（均 `vitest run`，非 watch）、web 类型（0 error 基线）、server 类型（0 error 基线）
+- **安装策略**：`pnpm install --frozen-lockfile --ignore-scripts`——单测全部是纯函数（web jsdom / desktop 纯逻辑），不依赖 better-sqlite3/electron 原生绑定；跳过原生构建把安装压到几十秒并避开 CI 原生环境坑
+- Node 22（engines >=22.12）、pnpm 版本取自 `packageManager` 字段
+
+### 有意不入门禁（决策记录）
+
+| 项 | 原因 | 解除条件 |
+|---|---|---|
+| desktop 类型检查 | 31 个既存错误 | 方向 B 清零后加回 |
+| 全量 lint | 既存红灯 | 本地维持"与 HEAD 对比零新增"流程 |
+| CDP 冒烟 | 依赖本机 dev 环境 + Windows 浏览器路径 | 如需入 CI 先做 Linux 浏览器候选与 dev 编排 |
+
+### 验证
+
+本地：YAML 基础校验通过；四个门禁命令均与本地绿态一一对应（119 web + 40 desktop 单测、双端 tsc）。
+**首次真实运行需在 GitHub 上确认**（本机无 gh/MCP）——push 后在 Actions 页查看；若 install 或某步骤在 Linux 上有环境差异，按日志修正。
+
+## 29. 方向 B 第三批落地记录（2026-11-28）—— desktop 类型错误清零（31 → 0）
+
+### 交付内容（按类）
+
+| 类 | 数量 | 修法 |
+|---|---|---|
+| `main/db.ts` | 3 | better-sqlite3 `.get()/.all()` 的 unknown 返回补 `as` 断言（与 findAudio 同款） |
+| `main/ipcMain.ts` | 1 | **真实缺陷修复**（§4c）：`handle(GetPlatform)` 里写 `event.returnValue` 静默失效 → 改为返回值；`useOSPlatform` 不再走 UA 兜底 |
+| `scripts/build.sqlite3.ts` | 2 | 回调参数显式标注（axios 无泛型导致 find/catch 参数无推断） |
+| `scripts/build.main.ts` | 9 | `envForEsbuild: Record<string,string>`；electron 二进制路径显式转换；`child: ChildProcess`；`options: BuildOptions`（platform 字面量不再拓宽，SameShape 报错消除）；wait-on 模块声明（`scripts/modules.d.ts`） |
+| `main/youtube.ts` | 16 | YouTube 搜索结果**结构类型**（`YtSearchItem`/`YtText`/`YtSearchData` 最小形状）替代隐式 any——同时满足 tsc 与 eslint 双门；`store.get` 的 `{}` 类型补断言；HttpProxyAgent 仅在配置代理时创建；reduce 补初始值（行为等价） |
+
+### 连带更新
+
+- **CI 门禁加入 desktop 类型检查**（§28 的解除条件达成）
+- desktop 单测 5 文件 / 31 用例全绿（未动测试）；web 119 不回归
+- lint 零新增（youtube.ts 2→1）；dev watch 重建后 42710 健康
+
+**desktop `test:types` 现为 0 error —— 三端类型基线全部干净。**
+
+## 30. 方向 B 第四批落地记录（2026-11-28）—— server / 组件测试基建（方向 B 完成）
+
+### 交付内容
+
+**server 测试基建**（此前 0 测试、无 test 脚本）：
+- vitest 4.1.10（与 web 对齐）+ `test` / `test:watch` 脚本
+- 首批用例：阶段 2 镜像过去的 `audioRange` / `audioSchema` 同构测试（11 用例）——**同构双实现的测试也保持镜像**，改任一端两端同改
+- `tsconfig` 构建排除 `test`（测试不进产物）+ `vitest.config.ts` 只扫 `test/**`（防 dist 编译产物被当测试跑——tsc watch 会把测试编进 dist，实测踩到）
+
+**组件测试基建**（web，此前零组件测试）：
+- @testing-library/react + dom；示范 `test/components/Dialogs.test.tsx`（4 用例）
+- 沉淀两条本仓约定：① `react-i18next` 轻量 mock 的 `t` 需同时支持函数与**模板标签**两种调用形态；② vitest 未开 globals 时 RTL 自动清理不注册，必须显式 `afterEach(cleanup)`——否则 AnimatePresence 退出残留导致跨用例 DOM 污染
+
+**CI**：server 单测加入门禁。门禁全景：三端单测 + 三端类型。
+
+### 验证
+
+- server 2 文件 / 11 用例全绿、`tsc --noEmit` 0 error
+- web 14 文件 / **123** 用例全绿（+4 组件）、`test:types` 0 error
+- lint 零新增；依赖安装均用 `--ignore-scripts`（规避本机原生绑定重编译坑，见记忆）
+
+### 方向 B 完成度
+
+- ✅ 冒烟套件入仓（§27，`pnpm smoke` 55 项）
+- ✅ CI 测试门禁（§28，现含三端单测 + 三端类型）
+- ✅ desktop 类型清零（§29，31 → 0）
+- ✅ server / 组件测试基建（本节）
+
+## 31. CI 首跑诊断与修复记录（2026-11-28）
+
+### 诊断路径（无 gh / 无 MCP 的情况下）
+
+1. **公开仓库的 Actions REST API 无需认证**：`GET /repos/{owner}/{repo}/actions/runs` 查运行状态、`/runs/{id}/jobs` 查失败步骤（本例：仅 "Server type check" 失败，三端单测与 web/desktop 类型全过）
+2. **日志端点需要认证**（`/jobs/{id}/logs` 403）——靠失败步骤 + 环境差异推理定位
+
+### 根因与修复
+
+`--ignore-scripts` 安装跳过了 prisma 的 postinstall generate——**全新克隆**上 `@prisma/client` 只有占位存根（`node_modules/.prisma/client` 不存在），server tsc 报模块缺失。本机因历史 post-install 已生成所以一直绿——典型"本地绿 CI 红"。
+
+修复：CI 在 server 类型检查前加 `pnpm --filter server exec prisma generate`（generate 缺引擎时自行下载，CI 有网）。
+
+### 结果
+
+`7cac87a` 的 CI 运行 **success**（API 轮询确认）。CI 门禁全绿：三端单测 + 三端类型 + Prisma 生成。
+
+### 经验
+
+- CI 环境差异排查优先级：**fresh clone 差异**（生成物、未跟踪文件）> OS 差异 > 版本差异
+- 用 `--ignore-scripts` 提速的代价：所有 postinstall 生成物（prisma client、原生绑定）都要在需要处显式补步骤

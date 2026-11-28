@@ -1,0 +1,64 @@
+name: CI
+
+# 测试门禁（与 build-*.yml 的打包发布互补）：
+#   - web / desktop / server 单元测试（vitest run，非 watch）
+#   - web / desktop / server 类型检查（desktop 基线已于 §29 清零）
+# 有意不入门禁（见 docs/ai/backlog.md §28 决策）：
+#   - 全量 lint：既存红灯，本地走"与 HEAD 对比零新增"流程
+#   - CDP 冒烟（pnpm smoke）：依赖本机 dev 环境与 Windows 浏览器路径
+
+on:
+  push:
+    branches:
+      - dev
+      - 'agents/**'
+  pull_request:
+    branches:
+      - dev
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 版本来自根 package.json 的 packageManager 字段（pnpm@8.6.12）
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # --ignore-scripts：跳过原生构建（better-sqlite3 / electron 下载）。
+      # 单测全部是纯函数（web jsdom / desktop 纯逻辑），不依赖原生绑定，
+      # 跳过可把安装从数分钟压到几十秒并避开原生构建的 CI 环境坑。
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Web unit tests
+        run: pnpm --filter web exec vitest run
+
+      - name: Desktop unit tests
+        run: pnpm --filter desktop exec vitest run
+
+      - name: Server unit tests
+        run: pnpm --filter server exec vitest run
+
+      # --ignore-scripts 跳过了 prisma 的 postinstall generate —— 全新克隆上
+      # @prisma/client 只有占位存根（.prisma/client 不存在），server tsc 会报
+      # 模块缺失。类型检查前显式生成（generate 缺引擎时会自行下载，CI 有网）。
+      - name: Generate Prisma client
+        run: pnpm --filter server exec prisma generate
+
+      - name: Web type check
+        run: pnpm --filter web test:types
+
+      - name: Desktop type check
+        run: pnpm --filter desktop test:types
+
+      - name: Server type check
+        run: pnpm --filter server exec tsc --noEmit
