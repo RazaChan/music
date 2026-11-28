@@ -21,6 +21,8 @@ export const enum IpcChannels {
   SetDesktopLyric = 'SetDesktopLyric',
   CheckUpdate = 'CheckUpdate',
   PinDesktopLyric = 'PinDesktopLyric',
+  LockDesktopLyric = 'LockDesktopLyric',
+  SetLyricsMousePassThrough = 'SetLyricsMousePassThrough',
   // 准备三个播放相关channel, 为 mpris 预留接口
   Play = 'Play',
   Pause = 'Pause',
@@ -68,6 +70,12 @@ export interface IpcChannelsParams {
   [IpcChannels.FullscreenStateChange]: void
   [IpcChannels.CheckUpdate]: void
   [IpcChannels.PinDesktopLyric]: void
+  [IpcChannels.LockDesktopLyric]: {
+    locked: boolean
+  }
+  [IpcChannels.SetLyricsMousePassThrough]: {
+    ignore: boolean
+  }
   [IpcChannels.SyncProgress]: {
     progress: number
   }
@@ -149,6 +157,10 @@ export interface IpcChannelsReturns {
   [IpcChannels.MaximizeOrUnmaximize]: void
   [IpcChannels.SetDesktopLyric]: boolean
   [IpcChannels.PinDesktopLyric]: boolean
+  [IpcChannels.LockDesktopLyric]: {
+    locked: boolean
+  }
+  [IpcChannels.SetLyricsMousePassThrough]: void
   [IpcChannels.MinimizeOrUnminimize]: void
   [IpcChannels.MetaData]: void
   [IpcChannels.Close]: void

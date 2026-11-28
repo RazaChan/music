@@ -632,3 +632,20 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 - 单测 119 全绿；`test:types` 0 error；lint 零新增
 - CDP 冒烟 **54/54**：新增场景 14——`#/desktoplyrics` 真实歌词 API 渲染 35 行、活跃行唯一且带 karaoke 门控类
 - 逐词填充的实际观感（YRC 曲目 + 播放中）留待桌面端人工确认——headless 无法驱动真实音频进度
+
+## 25. 阶段 5 第二批落地记录（2026-11-28）—— 歌词窗管理
+
+### 交付内容
+
+**锁定（点击穿透）**：
+- 新 IPC：`LockDesktopLyric`（handle，主进程 `setIgnoreMouseEvents(locked, {forward:true})`）与 `SetLyricsMousePassThrough`（on，仅锁定态生效），三处契约同步
+- 交互：控制条锁定按钮 → 窗口点击穿透、控制条隐藏；鼠标悬停顶部 40px（forward 的 mousemove 检测）→ 临时恢复鼠标事件并唤出控制条 → 点击解锁或移出后重新穿透
+- 顺手修正 pin toast 的拼写（unpined winows → unpinned window）
+
+**多显示器/离屏保护**：创建歌词窗时校验记忆位置是否落在任一显示器工作区内（含 8px 容差），否则交给系统默认摆放——显示器断开/分辨率变化后窗口不再开到屏幕外。位置/尺寸记忆本身（windowStateKeeper + store）经核对已存在，未改动。
+
+### 验证
+
+- 单测 119 全绿；web `test:types` 0 error；desktop 维持 34 基线；lint 零新增（TitleBar 1→0）
+- CDP 冒烟 **55/55**：S14 扩展——歌词窗控制条含锁定按钮
+- **需桌面端人工验证**：点击穿透与悬停唤出的实际手感（headless 无 ipcRenderer，无法驱动 setIgnoreMouseEvents）

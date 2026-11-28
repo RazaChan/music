@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain, app, BrowserWindowConstructorOptions, App } from 'electron'
+import { BrowserWindow, ipcMain, app, screen, BrowserWindowConstructorOptions, App } from 'electron'
 import { join } from 'path'
 import store from './store'
 import { IpcChannels, IpcChannelsParams } from '@/shared/IpcChannels'
@@ -36,6 +36,18 @@ export class LyricsWindow {
       path: `${app.getPath('userData')}/WindowsState`,
       file: 'lyricsWindowStateKeeper.json',
     })
+    // 多显示器保护：记忆位置必须落在某块屏幕的工作区内，否则交给系统
+    // 默认摆放（显示器断开/分辨率变化后窗口不再开到屏幕外）
+    const savedX = lyricsWindowStateKeeper.x ?? (store.get('lyricsWindow.x') as number | undefined)
+    const savedY = lyricsWindowStateKeeper.y ?? (store.get('lyricsWindow.y') as number | undefined)
+    const positionOnScreen = (x?: number, y?: number): boolean => {
+      if (typeof x !== 'number' || typeof y !== 'number') return false
+      return screen.getAllDisplays().some(display => {
+        const area = display.workArea
+        return x >= area.x - 8 && y >= area.y - 8 && x < area.x + area.width && y < area.y + area.height
+      })
+    }
+    const restorePosition = positionOnScreen(savedX, savedY)
     const options: BrowserWindowConstructorOptions = {
       title: appName + 'Lyrics',
       webPreferences: {
@@ -44,8 +56,8 @@ export class LyricsWindow {
       },
       width: lyricsWindowStateKeeper.width || store.get('lyricsWindow.width'),
       height: lyricsWindowStateKeeper.height || store.get('lyricsWindow.height'),
-      x: lyricsWindowStateKeeper.x || store.get('lyricsWindow.x'),
-      y: lyricsWindowStateKeeper.y || store.get('lyricsWindow.y'),
+      x: restorePosition ? savedX : undefined,
+      y: restorePosition ? savedY : undefined,
       minWidth: 300,
       maxWidth: 300,
       minHeight: 640,
@@ -85,9 +97,10 @@ export class LyricsWindow {
     // 在窗口关闭时解除 'PinDesktopLyric' 事件的监听
     this.win?.on('closed', () => {
       ipcMain.removeHandler(IpcChannels.PinDesktopLyric)
+      ipcMain.removeHandler(IpcChannels.LockDesktopLyric)
       ipcMain.removeHandler(IpcChannels.LyricsWindowClose)
       ipcMain.removeHandler(IpcChannels.LyricsWindowMinimize)
-      ipcMain.removeListener(IpcChannels.PinDesktopLyric, this.handlePinDesktopLyrics)
+      ipcMain.removeListener(IpcChannels.SetLyricsMousePassThrough, this.handleMousePassThrough)
       this.win && this.win.close()
     })
 
@@ -123,5 +136,27 @@ export class LyricsWindow {
         return false
       }
     })
+
+    // ── 锁定（点击穿透）─────────────────────────────────────────────
+    // 锁定后窗口忽略鼠标事件（forward: 保留 mousemove 供渲染层检测悬停），
+    // 悬停顶部时渲染层经 SetLyricsMousePassThrough 临时恢复交互以显示解锁按钮
+    handle(IpcChannels.LockDesktopLyric, (e, { locked: next }) => {
+      this.locked = next
+      if (win && !win.isDestroyed()) {
+        win.setIgnoreMouseEvents(this.locked, { forward: true })
+      }
+      return { locked: this.locked }
+    })
+    on(IpcChannels.SetLyricsMousePassThrough, this.handleMousePassThrough)
+  }
+
+  private locked = false
+  private handleMousePassThrough = (
+    _e: Electron.IpcMainEvent,
+    { ignore }: { ignore: boolean }
+  ) => {
+    if (this.locked && this.win && !this.win.isDestroyed()) {
+      this.win.setIgnoreMouseEvents(ignore, { forward: true })
+    }
   }
 }
