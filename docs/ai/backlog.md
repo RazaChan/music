@@ -674,3 +674,15 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 - 单测 119 全绿；web 0 error；desktop 31（基线改善）；lint 零新增（touchBar 2→0）
 - CDP 冒烟 **55/55** 回归
 - SMTC 播放状态/进度条的实际观感需 Windows 桌面端人工确认（headless 无系统媒体面板）
+
+## 27. 方向 B 第一批落地记录（2026-11-28）—— 冒烟套件入仓
+
+### 交付内容
+
+- **`scripts/smoke/smoke.mjs`**：55 项 CDP 冒烟从 `%TEMP%` 移入仓库（消除最大资产流失风险），头注释更新为 14 场景全景 + 前置条件 + 排障索引
+- **`scripts/smoke/README.md`**：运行方式（含冷启动预热）、场景清单表、六条改前必读经验（条件轮询 / 可信键盘事件 / 焦点保证 / 整页加载 / 静态页种子 / 防节流 flags）、新场景添加指南
+- 根 `package.json` 新增 `pnpm smoke`
+
+### 验证
+
+`pnpm smoke` 从仓库路径 55/55 全绿（dev 预热后）。

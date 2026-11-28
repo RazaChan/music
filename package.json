@@ -19,6 +19,7 @@
     "package": "turbo run build && pnpm run --filter desktop package",
     "pack:test": "turbo run build && turbo run pack:test",
     "dev": "cross-env-shell IS_ELECTRON=yes turbo run dev --parallel",
+    "smoke": "node scripts/smoke/smoke.mjs",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx,mjs,js,jsx,md,css}\""
   },
