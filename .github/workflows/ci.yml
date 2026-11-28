@@ -2,9 +2,8 @@ name: CI
 
 # 测试门禁（与 build-*.yml 的打包发布互补）：
 #   - web / desktop 单元测试（vitest run，非 watch）
-#   - web / server 类型检查（0 error 基线）
-# 有意不入门禁（见 docs/ai/backlog.md §27 决策）：
-#   - desktop 类型检查：31 个既存错误，清零后再加入
+#   - web / desktop / server 类型检查（desktop 基线已于 §29 清零）
+# 有意不入门禁（见 docs/ai/backlog.md §28 决策）：
 #   - 全量 lint：既存红灯，本地走"与 HEAD 对比零新增"流程
 #   - CDP 冒烟（pnpm smoke）：依赖本机 dev 环境与 Windows 浏览器路径
 

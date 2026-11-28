@@ -710,3 +710,23 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 
 本地：YAML 基础校验通过；四个门禁命令均与本地绿态一一对应（119 web + 40 desktop 单测、双端 tsc）。
 **首次真实运行需在 GitHub 上确认**（本机无 gh/MCP）——push 后在 Actions 页查看；若 install 或某步骤在 Linux 上有环境差异，按日志修正。
+
+## 29. 方向 B 第三批落地记录（2026-11-28）—— desktop 类型错误清零（31 → 0）
+
+### 交付内容（按类）
+
+| 类 | 数量 | 修法 |
+|---|---|---|
+| `main/db.ts` | 3 | better-sqlite3 `.get()/.all()` 的 unknown 返回补 `as` 断言（与 findAudio 同款） |
+| `main/ipcMain.ts` | 1 | **真实缺陷修复**（§4c）：`handle(GetPlatform)` 里写 `event.returnValue` 静默失效 → 改为返回值；`useOSPlatform` 不再走 UA 兜底 |
+| `scripts/build.sqlite3.ts` | 2 | 回调参数显式标注（axios 无泛型导致 find/catch 参数无推断） |
+| `scripts/build.main.ts` | 9 | `envForEsbuild: Record<string,string>`；electron 二进制路径显式转换；`child: ChildProcess`；`options: BuildOptions`（platform 字面量不再拓宽，SameShape 报错消除）；wait-on 模块声明（`scripts/modules.d.ts`） |
+| `main/youtube.ts` | 16 | YouTube 搜索结果**结构类型**（`YtSearchItem`/`YtText`/`YtSearchData` 最小形状）替代隐式 any——同时满足 tsc 与 eslint 双门；`store.get` 的 `{}` 类型补断言；HttpProxyAgent 仅在配置代理时创建；reduce 补初始值（行为等价） |
+
+### 连带更新
+
+- **CI 门禁加入 desktop 类型检查**（§28 的解除条件达成）
+- desktop 单测 5 文件 / 31 用例全绿（未动测试）；web 119 不回归
+- lint 零新增（youtube.ts 2→1）；dev watch 重建后 42710 健康
+
+**desktop `test:types` 现为 0 error —— 三端类型基线全部干净。**
