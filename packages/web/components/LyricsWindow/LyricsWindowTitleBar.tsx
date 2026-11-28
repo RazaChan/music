@@ -1,21 +1,23 @@
 import Icon from '../Icon'
 import { IpcChannels } from '@/shared/IpcChannels'
 import { css, cx } from '@emotion/css'
-import { useState } from 'react'
-import Pin from '@/web/components/Tools/Pin'
+import { useEffect, useState } from 'react'
 import { pinLyricsWindow } from '@/web/utils/ipcRender'
 import { toast } from 'react-hot-toast'
-const Controls = () => {
+
+const Controls = ({
+  locked,
+  onToggleLock,
+}: {
+  locked: boolean
+  onToggleLock: () => void
+}) => {
   const isMac = window.env?.isMac as boolean
   const [pin, setPin] = useState(false)
 
   const minimize = () => {
     window.ipcRenderer?.send(IpcChannels.LyricsWindowMinimize)
   }
-
-  // const maxRestore = () => {
-  //   window.ipcRenderer?.send(IpcChannels.MaximizeOrUnmaximize)
-  // }
 
   const close = () => {
     window.ipcRenderer?.send(IpcChannels.LyricsWindowClose)
@@ -39,13 +41,22 @@ const Controls = () => {
           const pined = pinLyricsWindow()
           setPin((await pined).pin)
           if (pin) {
-            toast.success('unpined lyric winows')
+            toast.success('unpinned lyrics window')
           } else {
-            toast.success('pined lyric winows')
+            toast.success('pinned lyrics window')
           }
         }}
       >
         <Icon name='pin' className='h-3 w-3' />
+      </button>
+      {/* 锁定：点击穿透，鼠标悬停顶部可临时唤出控制条解锁 */}
+      <button
+        data-testid='lyrics-lock'
+        title={locked ? 'unlock' : 'lock'}
+        className={cx(classNames, locked ? 'text-brand-500' : 'text-neutral-300')}
+        onClick={onToggleLock}
+      >
+        <Icon name='lock' className='h-3 w-3' />
       </button>
       {!isMac && (
         <button
@@ -65,10 +76,52 @@ const Controls = () => {
 }
 
 const LyricsWindowTitleBar = () => {
+  const [locked, setLocked] = useState(false)
+  // 锁定且未悬停时窗口点击穿透；悬停顶部（forward 的 mousemove 检测）
+  // 临时恢复鼠标事件并显示控制条，移出后重新穿透
+  const [hoverReveal, setHoverReveal] = useState(false)
+
+  const toggleLock = async () => {
+    const next = !locked
+    const result = await window.ipcRenderer?.invoke(IpcChannels.LockDesktopLyric, {
+      locked: next,
+    })
+    setLocked(result?.locked ?? next)
+    setHoverReveal(false)
+  }
+
+  useEffect(() => {
+    if (!locked || hoverReveal) return
+    // 锁定态：主进程 forward 的 mousemove 仍会到达渲染层
+    const onMove = (e: MouseEvent) => {
+      if (e.clientY <= 40) {
+        window.ipcRenderer?.send(IpcChannels.SetLyricsMousePassThrough, { ignore: false })
+        setHoverReveal(true)
+      }
+    }
+    document.addEventListener('mousemove', onMove)
+    return () => document.removeEventListener('mousemove', onMove)
+  }, [locked, hoverReveal])
+
+  const releaseHover = () => {
+    if (!locked) return
+    window.ipcRenderer?.send(IpcChannels.SetLyricsMousePassThrough, { ignore: true })
+    setHoverReveal(false)
+  }
+
+  const hidden = locked && !hoverReveal
+
   return (
-    <div className='app-region-drag fixed z-30 bg-transparent  dark:text-white/80 '>
+    <div
+      className={cx(
+        'app-region-drag fixed z-30 bg-transparent  dark:text-white/80',
+        'transition-opacity duration-300',
+        hidden && 'pointer-events-none opacity-0'
+      )}
+      onMouseLeave={releaseHover}
+    >
       <div className='flex h-9 w-screen items-center justify-between'>
-        <Controls />
+        <Controls locked={locked} onToggleLock={toggleLock} />
       </div>
     </div>
   )

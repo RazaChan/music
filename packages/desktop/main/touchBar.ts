@@ -1,8 +1,20 @@
-import { BrowserWindow } from "electron";
+/**
+ * macOS Touch Bar（播放控制条）。
+ *
+ * 历史问题（2026-11-28 修复）：createTouchBar 的返回值从未被
+ * win.setTouchBar() 使用，且按钮发送的是小写字符串频道（'play'/'next'…），
+ * 渲染层监听的是 IpcChannels 枚举 —— 整条链是死的。现在：
+ *  - 只保留有真实渲染层监听者的播放控制（上一首/播放暂停/下一首/喜欢）
+ *  - 频道一律用 IpcChannels 枚举
+ *  - 导航类按钮（routerGo/search）无渲染层监听者，移除
+ *
+ * 注意：仅 macOS 可见，Windows 开发机无法验证 —— 改动需 mac 人工确认。
+ */
+import { BrowserWindow, TouchBar, nativeImage } from 'electron'
+import { IpcChannels } from '@/shared/IpcChannels'
+import path from 'path'
 
-const { TouchBar, nativeImage, ipcMain } = require('electron');
-const { TouchBarButton, TouchBarSpacer } = TouchBar;
-const path = require('path');
+const { TouchBarButton, TouchBarSpacer } = TouchBar
 
 const iconDirRoot =
   process.env.NODE_ENV === 'development'
@@ -10,94 +22,42 @@ const iconDirRoot =
     : path.join(__dirname, './assets/icons/tray')
 
 function createNativeImage(filename: string) {
-    // log.info("tray icon path "+path.join(iconDirRoot, filename))
-    return nativeImage.createFromPath(path.join(iconDirRoot, filename))
-  }
+  return nativeImage.createFromPath(path.join(iconDirRoot, filename))
+}
 
-export function createTouchBar(window:BrowserWindow) {
-  const renderer = window.webContents;
+export function createTouchBar(window: BrowserWindow): Electron.TouchBar {
+  const renderer = window.webContents
 
   // Icon follow touchbar design guideline.
   // See: https://developer.apple.com/design/human-interface-guidelines/macos/touch-bar/touch-bar-icons-and-images/
-  // Icon Resource: https://devimages-cdn.apple.com/design/resources/
-
-  const previousPage = new TouchBarButton({
-    click: () => {
-      renderer.send('routerGo', 'back');
-    },
-    icon: createNativeImage('page_prev.png'),
-  });
-
-  const nextPage = new TouchBarButton({
-    click: () => {
-      renderer.send('routerGo', 'forward');
-    },
-    icon: createNativeImage('page_next.png'),
-  });
-
-  const searchButton = new TouchBarButton({
-    click: () => {
-      renderer.send('search');
-    },
-    icon: createNativeImage('search.png'),
-  });
-
-  const playButton = new TouchBarButton({
-    click: () => {
-      renderer.send('play');
-    },
-    icon: createNativeImage('play.png'),
-  });
-
   const previousTrackButton = new TouchBarButton({
-    click: () => {
-      renderer.send('previous');
-    },
+    click: () => renderer.send(IpcChannels.Previous),
     icon: createNativeImage('backward.png'),
-  });
+  })
+
+  const playPauseButton = new TouchBarButton({
+    click: () => renderer.send(IpcChannels.PlayOrPause),
+    icon: createNativeImage('play.png'),
+  })
 
   const nextTrackButton = new TouchBarButton({
-    click: () => {
-      renderer.send('next');
-    },
+    click: () => renderer.send(IpcChannels.Next),
     icon: createNativeImage('forward.png'),
-  });
+  })
 
   const likeButton = new TouchBarButton({
-    click: () => {
-      renderer.send('like');
-    },
+    click: () => renderer.send(IpcChannels.Like),
     icon: createNativeImage('like.png'),
-  });
+  })
 
-  const nextUpButton = new TouchBarButton({
-    click: () => {
-      renderer.send('nextUp');
-    },
-    icon: createNativeImage('next_up.png'),
-  });
-
-  ipcMain.on('player', (e, { playing, likedCurrentTrack }) => {
-    playButton.icon =
-      playing === true ? createNativeImage('pause.png') : createNativeImage('play.png');
-    likeButton.icon = likedCurrentTrack
-      ? createNativeImage('like_fill.png')
-      : createNativeImage('like.png');
-  });
-
-  const touchBar = new TouchBar({
+  return new TouchBar({
     items: [
-      previousPage,
-      nextPage,
-      searchButton,
       new TouchBarSpacer({ size: 'flexible' }),
       previousTrackButton,
-      playButton,
+      playPauseButton,
       nextTrackButton,
-      new TouchBarSpacer({ size: 'flexible' }),
       likeButton,
-      nextUpButton,
+      new TouchBarSpacer({ size: 'flexible' }),
     ],
-  });
-  return touchBar;
+  })
 }

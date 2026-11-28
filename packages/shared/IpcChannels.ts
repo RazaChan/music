@@ -8,7 +8,6 @@ export const enum IpcChannels {
   LyricsWindowMinimize = 'LyricsWindowMinimize',
   MaximizeOrUnmaximize = 'MaximizeOrUnmaximize',
   MinimizeOrUnminimize = 'MinimizeOrUnminimize',
-  MetaData = 'MetaData',
   Close = 'Close',
   Hide = 'Hide',
   LyricsWindowClose = 'LyricsWindowClose',
@@ -21,6 +20,8 @@ export const enum IpcChannels {
   SetDesktopLyric = 'SetDesktopLyric',
   CheckUpdate = 'CheckUpdate',
   PinDesktopLyric = 'PinDesktopLyric',
+  LockDesktopLyric = 'LockDesktopLyric',
+  SetLyricsMousePassThrough = 'SetLyricsMousePassThrough',
   // 准备三个播放相关channel, 为 mpris 预留接口
   Play = 'Play',
   Pause = 'Pause',
@@ -36,6 +37,12 @@ export const enum IpcChannels {
   SyncTheme = 'SyncTheme',
   SyncAccentColor = 'SyncAccentColor',
   GetAudioCacheSize = 'GetAudioCacheSize',
+  ClearAudioCache = 'ClearAudioCache',
+  DownloadAudioToDisk = 'DownloadAudioToDisk',
+  CancelAudioDownload = 'CancelAudioDownload',
+  AudioDownloadProgress = 'AudioDownloadProgress',
+  ShowItemInFolder = 'ShowItemInFolder',
+  OpenDownloadsFolder = 'OpenDownloadsFolder',
   ResetWindowSize = 'ResetWindowSize',
   GetAlbumFromAppleMusic = 'GetAlbumFromAppleMusic',
   GetArtistFromAppleMusic = 'GetArtistFromAppleMusic',
@@ -52,9 +59,6 @@ export interface IpcChannelsParams {
   [IpcChannels.LyricsWindowMinimize]: void
   [IpcChannels.MaximizeOrUnmaximize]: void
   [IpcChannels.MinimizeOrUnminimize]: void
-  [IpcChannels.MetaData]: {
-    track: string
-  }
   [IpcChannels.Close]: void
   [IpcChannels.Hide]: void
   [IpcChannels.LyricsWindowClose]: void
@@ -62,6 +66,12 @@ export interface IpcChannelsParams {
   [IpcChannels.FullscreenStateChange]: void
   [IpcChannels.CheckUpdate]: void
   [IpcChannels.PinDesktopLyric]: void
+  [IpcChannels.LockDesktopLyric]: {
+    locked: boolean
+  }
+  [IpcChannels.SetLyricsMousePassThrough]: {
+    ignore: boolean
+  }
   [IpcChannels.SyncProgress]: {
     progress: number
   }
@@ -104,6 +114,24 @@ export interface IpcChannelsParams {
     theme: string
   }
   [IpcChannels.GetAudioCacheSize]: void
+  [IpcChannels.ClearAudioCache]: void
+  [IpcChannels.DownloadAudioToDisk]: {
+    id: number
+    url: string
+    filename: string
+  }
+  [IpcChannels.CancelAudioDownload]: {
+    id: number
+  }
+  [IpcChannels.AudioDownloadProgress]: {
+    id: number
+    loaded: number
+    total: number
+  }
+  [IpcChannels.ShowItemInFolder]: {
+    path: string
+  }
+  [IpcChannels.OpenDownloadsFolder]: void
   [IpcChannels.ResetWindowSize]: void
   [IpcChannels.GetAlbumFromAppleMusic]: {
     id: number
@@ -125,8 +153,11 @@ export interface IpcChannelsReturns {
   [IpcChannels.MaximizeOrUnmaximize]: void
   [IpcChannels.SetDesktopLyric]: boolean
   [IpcChannels.PinDesktopLyric]: boolean
+  [IpcChannels.LockDesktopLyric]: {
+    locked: boolean
+  }
+  [IpcChannels.SetLyricsMousePassThrough]: void
   [IpcChannels.MinimizeOrUnminimize]: void
-  [IpcChannels.MetaData]: void
   [IpcChannels.Close]: void
   [IpcChannels.Hide]: void
   [IpcChannels.IsMaximized]: boolean
@@ -161,7 +192,19 @@ export interface IpcChannelsReturns {
   [IpcChannels.SyncTheme]: {
     theme: string
   }
-  [IpcChannels.GetAudioCacheSize]: void
+  [IpcChannels.GetAudioCacheSize]: string
+  [IpcChannels.ClearAudioCache]: void
+  [IpcChannels.DownloadAudioToDisk]: {
+    path: string
+  }
+  [IpcChannels.CancelAudioDownload]: void
+  [IpcChannels.AudioDownloadProgress]: {
+    id: number
+    loaded: number
+    total: number
+  }
+  [IpcChannels.ShowItemInFolder]: void
+  [IpcChannels.OpenDownloadsFolder]: void
   [IpcChannels.ResetWindowSize]: void
   [IpcChannels.GetAlbumFromAppleMusic]: AppleMusicAlbum | undefined
   [IpcChannels.GetArtistFromAppleMusic]: AppleMusicArtist | undefined

@@ -40,9 +40,8 @@ const IpcRendererReact = () => {
       text,
       coverImg,
     })
-    window.ipcRenderer?.send(IpcChannels.MetaData, {
-      track: JSON.stringify(track)
-    })
+    // 注：曾有 MetaData 通道发送 track JSON，但主进程从无监听者（死链），已移除。
+    // 系统媒体面板的元数据走 MediaSession（player._updateMediaSessionMetaData）。
   }, [track])
 
   useEffect(() => {

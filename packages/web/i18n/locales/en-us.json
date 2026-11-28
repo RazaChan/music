@@ -26,7 +26,15 @@
     "showDeskttopLyrics": "Show Deskttop Lyrics",
     "showDevices": "Show Audio Devices",
     "hide-show-player": "Hide/Show Player",
-    "close-window": "Close Window"
+    "close-window": "Close Window",
+    "loading": "Loading…",
+    "empty": "Nothing here yet",
+    "error": "Failed to load",
+    "retry": "Retry",
+    "please-login-hint": "Log in to see your music",
+    "alternative-source": "Alternative source",
+    "cancel": "Cancel",
+    "confirm": "Confirm"
   },
   "navigation": {
     "goBack": "Go back",
@@ -70,7 +78,11 @@
     "removed-from-library": "Removed from library",
     "removed-from-playlist": "Removed from playlist",
     "download-started": "Download started",
-    "download-failed": "Download failed (no available audio source)"
+    "download-failed": "Download failed (no available audio source)",
+    "playlist-created": "Playlist created",
+    "playlist-renamed": "Playlist renamed",
+    "playlist-deleted": "Playlist deleted",
+    "playlist-manage-failed": "Operation failed, try again later"
   },
   "search": {
     "search": "Search",
@@ -85,12 +97,15 @@
     "double-click-to-play": "Double-click to play",
     "no-results": "No results found",
     "error": "Something went wrong, please retry",
-    "retry": "Retry"
+    "retry": "Retry",
+    "history": "Recent searches",
+    "clear-history": "Clear"
   },
   "my": {
     "xxxs-liked-tracks": "{{nickname}}'s Liked Tracks",
     "playNow": "Play Now",
-    "recently-listened": "RECENTLY LISTENED"
+    "recently-listened": "RECENTLY LISTENED",
+    "continue-listening": "Continue listening"
   },
   "settings": {
     "settings": "Settings",
@@ -104,7 +119,6 @@
       "title": "Lab",
       "description": "There are some experimental functions"
     },
-    "unlock": "Unlock More Music Source",
     "engine": "Engine",
     "player": "Player",
     "title-language": "Language",
@@ -145,7 +159,23 @@
       "local-shortcut-invalid": "Local Shortcut needs at least one modifier key and one non-modifier key",
       "restore-factory-settings": "Restore factory settings",
       "restore-factory-settings-success": "Factory settings restored"
-    }
+    },
+    "title-cache": "Cache",
+    "audio-cache": "Audio cache",
+    "api-cache": "API cache",
+    "clear-cache": "Clear",
+    "cache-cleared": "Cache cleared",
+    "title-audio-quality": "Audio Quality",
+    "audio-quality": "Playback quality",
+    "audio-quality-description": "Requested source quality. The upstream automatically falls back based on your account entitlement; the actual quality is shown on the player card.",
+    "quality-standard": "Standard 128K",
+    "quality-exhigh": "Extreme 320K",
+    "quality-lossless": "Lossless",
+    "quality-hires": "Hi-Res",
+    "theme-mode": "Appearance",
+    "theme-dark": "Dark",
+    "theme-light": "Light",
+    "theme-system": "System"
   },
   "context-menu": {
     "share": "Share",
@@ -179,5 +209,39 @@
   "coverrow": {
     "songs": "Songs",
     "plays": "Plays"
+  },
+  "downloads": {
+    "title": "Downloads",
+    "empty": "No downloads yet",
+    "downloading": "Downloading",
+    "failed": "Download failed",
+    "cancelled": "Cancelled",
+    "completed-browser": "Handed to browser",
+    "cancel": "Cancel",
+    "retry": "Retry",
+    "show-in-folder": "Show in folder",
+    "open-folder": "Open downloads folder",
+    "clear-finished": "Clear finished"
+  },
+  "discover": {
+    "direction-featured": "Featured",
+    "direction-chinese": "Chinese",
+    "direction-western": "Western",
+    "direction-japanese": "Japanese",
+    "direction-korean": "Korean",
+    "direction-cantonese": "Cantonese",
+    "direction-instrumental": "Instrumental",
+    "refresh": "Shuffle",
+    "play-all": "Play"
+  },
+  "playlist": {
+    "create": "New playlist",
+    "create-title": "New playlist",
+    "create-placeholder": "Playlist name",
+    "rename": "Rename",
+    "rename-title": "Rename playlist",
+    "delete": "Delete",
+    "delete-title": "Delete playlist?",
+    "delete-description": "This cannot be undone. The playlist will be removed from your account."
   }
 }

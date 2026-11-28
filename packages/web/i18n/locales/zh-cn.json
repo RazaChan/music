@@ -26,7 +26,15 @@
     "showDeskttopLyrics": "展示桌面歌词",
     "showDevices": "展示音频播放设备",
     "hide-show-player": "隐藏/显示播放器",
-    "close-window": "关闭窗口"
+    "close-window": "关闭窗口",
+    "loading": "加载中…",
+    "empty": "这里空空如也",
+    "error": "加载失败",
+    "retry": "重试",
+    "please-login-hint": "登录后查看你的音乐",
+    "alternative-source": "替代音源",
+    "cancel": "取消",
+    "confirm": "确定"
   },
   "navigation": {
     "goBack": "返回",
@@ -70,7 +78,11 @@
     "removed-from-library": "已从音乐库中移除",
     "removed-from-playlist": "已从歌单中移除",
     "download-started": "开始下载",
-    "download-failed": "下载失败（可能无可用音源）"
+    "download-failed": "下载失败（可能无可用音源）",
+    "playlist-created": "歌单已创建",
+    "playlist-renamed": "歌单已重命名",
+    "playlist-deleted": "歌单已删除",
+    "playlist-manage-failed": "操作失败，请稍后再试"
   },
   "search": {
     "search": "搜索",
@@ -85,12 +97,15 @@
     "double-click-to-play": "双击播放",
     "no-results": "没有找到相关结果",
     "error": "加载失败，请重试",
-    "retry": "重试"
+    "retry": "重试",
+    "history": "搜索历史",
+    "clear-history": "清空"
   },
   "my": {
     "xxxs-liked-tracks": "{{nickname}}喜欢的音乐",
     "playNow": "立即播放",
-    "recently-listened": "最近播放"
+    "recently-listened": "最近播放",
+    "continue-listening": "继续收听"
   },
   "settings": {
     "settings": "设置",
@@ -104,7 +119,6 @@
       "title": "实验室",
       "description": "这里可能有一些测试功能"
     },
-    "unlock": "解锁更多歌源",
     "engine": "引擎",
     "player": "播放",
     "title-language": "语言",
@@ -145,7 +159,23 @@
       "local-shortcut-invalid": "应用内快捷键需要一个非修饰键和可选的若干个修饰键",
       "restore-factory-settings": "恢复默认设置",
       "restore-factory-settings-success": "快捷键已恢复为默认设置"
-    }
+    },
+    "title-cache": "缓存",
+    "audio-cache": "音频缓存",
+    "api-cache": "API 缓存",
+    "clear-cache": "清除",
+    "cache-cleared": "缓存已清除",
+    "title-audio-quality": "音质",
+    "audio-quality": "播放音质",
+    "audio-quality-description": "请求的音源档位。无对应权益时上游会自动降级，实际档位显示在播放器曲目卡片上。",
+    "quality-standard": "标准 128K",
+    "quality-exhigh": "极高 320K",
+    "quality-lossless": "无损",
+    "quality-hires": "Hi-Res",
+    "theme-mode": "外观模式",
+    "theme-dark": "深色",
+    "theme-light": "浅色",
+    "theme-system": "跟随系统"
   },
   "context-menu": {
     "share": "分享",
@@ -179,5 +209,39 @@
   "coverrow": {
     "songs": "首歌曲",
     "plays": "次播放"
+  },
+  "downloads": {
+    "title": "下载",
+    "empty": "还没有下载任务",
+    "downloading": "下载中",
+    "failed": "下载失败",
+    "cancelled": "已取消",
+    "completed-browser": "已交给浏览器保存",
+    "cancel": "取消",
+    "retry": "重试",
+    "show-in-folder": "打开所在文件夹",
+    "open-folder": "打开下载目录",
+    "clear-finished": "清空已完成"
+  },
+  "discover": {
+    "direction-featured": "精选",
+    "direction-chinese": "华语",
+    "direction-western": "欧美",
+    "direction-japanese": "日语",
+    "direction-korean": "韩语",
+    "direction-cantonese": "粤语",
+    "direction-instrumental": "纯音乐",
+    "refresh": "换一批",
+    "play-all": "播放"
+  },
+  "playlist": {
+    "create": "新建歌单",
+    "create-title": "新建歌单",
+    "create-placeholder": "歌单名称",
+    "rename": "重命名",
+    "rename-title": "重命名歌单",
+    "delete": "删除",
+    "delete-title": "删除歌单？",
+    "delete-description": "此操作不可撤销，歌单将从你的账号中删除。"
   }
 }

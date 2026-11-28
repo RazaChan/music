@@ -33,10 +33,12 @@ const LayoutMobile = () => {
       ) : (
         <>
           <main id='main' className='min-h-screen overflow-y-auto overflow-x-hidden pb-16 '>
-            {location.pathname === '/' && <Topbar />}
+            {/* 顶栏全页面可达（搜索/设置/返回）；歌词页保持沉浸不放顶栏 */}
+            {location.pathname !== '/lyrics' && <Topbar />}
             <Router />
           </main>
           <div
+            data-testid='mobile-bottom-bar'
             className={cx('fixed bottom-0 left-0 right-0 z-20 bg-white pt-3 dark:bg-black')}
             style={{
               paddingBottom: `calc(
