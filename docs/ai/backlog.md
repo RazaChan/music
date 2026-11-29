@@ -892,3 +892,17 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 - 冒烟 **60/60**（S1 恢复场景：进度/不自动播/持久化全部保持）
 - perf 复测：FCP 424–864ms 在 dev 噪声内**无显著差异**；`app:first-api` 语义变化（音频不再抢跑，首 API 稳定为页面数据 ~1080ms）——基线文档已补变更记录，读数勿当劣化
 - 收益是结构性的（首屏关键路径移除音频连接 + Howl 构造 + FM 网络），预期生产包体现
+
+## 39. 方向 D 快赢③（2026-11-30）—— 生产包体积审计 + ScrollTrigger 移除
+
+### 交付内容
+
+- **审计报告** `docs/perf/bundle-audit.md`：主包构成画像（react-dom 540K / GSAP / howler / virtuoso / i18next…）、懒加载 chunk 说明（DescriptionViewer 575K = hls+dompurify，不在首屏）、复测方式
+- **快赢①（实测）**：ScrollTrigger 全仓零使用但注册在首包（+依赖 Observer）——移除注册，主包 **1172→1128KB rendered / gzip 398→380KB**
+- 澄清一个审计中间结论：GSAP 本体**不是**死代码（8 处使用：歌词滚动/封面/菜单/页面过渡），死的是 ScrollTrigger 插件——ScrollToPlugin 被歌词页使用，保留
+- 后续候选（未做）：i18n 动态 import（~80K）、react-ga4 动态 import（~25K）、hls 二级懒加载（534K，权衡首次播 MV 延迟）
+
+### 验证
+
+- web 131 单测全绿；`test:types` 0 error；lint 不变
+- 生产构建实测对比（before/after chunk 表）；GSAP 使用面逐一 grep 核实（避免误删）
