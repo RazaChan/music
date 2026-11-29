@@ -21,7 +21,8 @@
     "dev": "cross-env-shell IS_ELECTRON=yes turbo run dev --parallel",
     "smoke": "node scripts/smoke/smoke.mjs",
     "lint": "eslint .",
-    "format": "prettier --write \"**/*.{ts,tsx,mjs,js,jsx,md,css}\""
+    "format": "prettier --write \"**/*.{ts,tsx,mjs,js,jsx,md,css}\"",
+    "perf:startup": "node scripts/perf/startup-audit.mjs"
   },
   "devDependencies": {
     "@typescript-eslint/eslint-plugin": "^6.21.0",

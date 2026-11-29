@@ -6,6 +6,7 @@ import axios, {
   InternalAxiosRequestConfig,
 } from 'axios'
 import { teardownLocalSession } from './session'
+import { perfMarkOnce } from './perf'
 
 // In dev, Vite proxies '/netease' to the local API server (see vite.config).
 // In production builds the env var may be missing; fall back to the same path
@@ -26,8 +27,9 @@ service.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 
 service.interceptors.response.use(
   (response: AxiosResponse) => {
-    const res = response
-    return res
+    // 首个 API 成功返回（首页数据瀑布的起点）
+    perfMarkOnce('app:first-api')
+    return response
   },
   (error: AxiosError) => {
     const { response } = error

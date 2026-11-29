@@ -2,12 +2,14 @@ import { Player } from '@/web/utils/player'
 import { proxy, subscribe } from 'valtio'
 import { isLyricsWindow } from '@/web/utils/isLyricsWindow'
 import { parsePersistedPlayerState } from '@/web/utils/playerState'
+import { perfMark } from '@/web/utils/perf'
 
 const playerInLocalStorage = localStorage.getItem('player')
 const player = proxy(new Player())
 
 // 损坏的持久化数据返回 {}（全新启动），不会让 JSON.parse 异常打爆启动
 player.init(parsePersistedPlayerState(playerInLocalStorage))
+perfMark('app:player-ready')
 
 // --- persistence ------------------------------------------------------------
 // `player` is a large object (trackList can hold 1000+ ids), and `_progress`

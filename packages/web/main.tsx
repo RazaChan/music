@@ -18,6 +18,7 @@ import App from './App'
 import pkg from '../../package.json'
 import ReactGA from 'react-ga4'
 import { ipcRenderer } from './ipcRenderer'
+import { perfMark } from './utils/perf'
 import { QueryClientProvider } from '@tanstack/react-query'
 import reactQueryClient from '@/web/utils/reactQueryClient'
 import React from 'react'
@@ -49,11 +50,15 @@ if (import.meta.env.PROD) {
   })
 }
 
+// 模块图加载与执行完成（首包成本的终点）
+perfMark('app:entry')
+
 ipcRenderer()
 
 const container = document.getElementById('root') as HTMLElement
 const root = ReactDOMClient.createRoot(container)
 
+perfMark('app:react-render-call')
 root.render(
   <StrictMode>
     <HashRouter>

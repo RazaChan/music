@@ -8,9 +8,13 @@ import ScrollRestoration from '@/web/components/ScrollRestoration'
 import Toaster from './components/Toaster'
 import OfflineBanner from './components/OfflineBanner'
 import useApplyKeyboardShortcuts from './hooks/useApplyKeyboardShortcuts'
+import { perfMarkOnce } from './utils/perf'
+import { useEffect } from 'react'
 import { MotionConfig } from 'framer-motion'
 const App = () => {
   useApplyKeyboardShortcuts()
+  // React 首次提交（真实挂载完成）
+  useEffect(() => perfMarkOnce('app:react-mounted'), [])
 
   const isMobile = useIsMobile()
 

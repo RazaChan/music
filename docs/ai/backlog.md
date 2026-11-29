@@ -864,3 +864,16 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 
 - 单测 web **131** 全绿（+3）；`test:types` 0 error；lint 零新增
 - CDP 冒烟 **60/60**：S11 扩展——真实 API 下 86 个瓦片带来源标注（样例"来自「华语伤感专属」"）
+
+## 37. 方向 D 落地记录（2026-11-29）—— 启动性能审计
+
+### 交付内容
+
+- **User Timing 埋点**（`utils/perf.ts`，try/catch 常驻零风险）：`app:html`（index.html 内联）→ `app:entry`（模块图完成）→ `app:player-ready` → `app:react-render-call` / `app:react-mounted` → `app:first-api`
+- **审计脚本** `scripts/perf/startup-audit.mjs`（`pnpm perf:startup`）：CDP 采集 marks + FP/FCP + Load + 网络统计，3 轮、冷热缓存分开报告
+- **基线报告** `docs/perf/startup-baseline.md`：dev 热启动 FCP ~520ms、模块图执行占 75%+（首要优化面）、播放器恢复同步卡在模块图尾段；快赢候选三项（idle 加载音频 / i18n 动态 import / 生产包审计）与回归约定（劣化 2 倍人工复核，不设自动门槛——dev 波动 ±2x 实测）
+
+### 验证
+
+- 埋点后 web 131 单测全绿、`test:types` 0 error、冒烟 60/60 无回归
+- 审计脚本两轮实测数据稳定（冷 7.3MB JS / 热 89KB 的缓存对比清晰）
