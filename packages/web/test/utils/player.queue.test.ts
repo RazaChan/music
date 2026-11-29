@@ -217,7 +217,7 @@ describe('_fetchAudioSource 的取值与净化', () => {
       audio: 'https://m8.music.126.net/a.mp3',
       id: 1,
       // data[0] 存在但 mock 无 level/br/source 字段 → 各字段为 null
-      quality: { level: null, br: null, source: null },
+      quality: { level: null, br: null, source: null, fromCache: false },
     })
   })
 
@@ -227,7 +227,7 @@ describe('_fetchAudioSource 的取值与净化', () => {
     await expect(fetchSource(p, 1)).resolves.toEqual({
       audio: 'http://example.com/a.mp3',
       id: 1,
-      quality: { level: null, br: null, source: null },
+      quality: { level: null, br: null, source: null, fromCache: false },
     })
   })
 

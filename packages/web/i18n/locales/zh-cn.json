@@ -34,7 +34,8 @@
     "please-login-hint": "登录后查看你的音乐",
     "alternative-source": "替代音源",
     "cancel": "取消",
-    "confirm": "确定"
+    "confirm": "确定",
+    "cached": "缓存"
   },
   "navigation": {
     "goBack": "返回",
@@ -223,7 +224,10 @@
     "retry": "重试",
     "show-in-folder": "打开所在文件夹",
     "open-folder": "打开下载目录",
-    "clear-finished": "清空已完成"
+    "clear-finished": "清空已完成",
+    "downloaded-section": "已下载",
+    "clear-list": "清空列表",
+    "remove-record": "从列表移除"
   },
   "discover": {
     "direction-featured": "精选",

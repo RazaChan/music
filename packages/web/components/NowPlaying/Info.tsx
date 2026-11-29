@@ -28,6 +28,8 @@ const QualityBadge = () => {
     : t`common.alternative-source`
   const bitrate =
     audioQuality.br && audioQuality.br > 0 ? ` · ${Math.round(audioQuality.br / 1000)}kbps` : ''
+  // 本地缓存命中：断网也能播，明示给用户
+  const cacheTag = audioQuality.fromCache ? ` · ${t`common.cached`}` : ''
 
   return (
     <div
@@ -36,6 +38,7 @@ const QualityBadge = () => {
     >
       {label}
       {bitrate}
+      {cacheTag}
     </div>
   )
 }

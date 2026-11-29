@@ -6,6 +6,7 @@ import settings from '@/web/states/settings'
 import { IpcChannels } from '@/shared/IpcChannels'
 import {
   downloads,
+  recordDownloadedItem,
   setDownloadStatus,
   updateDownloadProgress,
   upsertDownloadTask,
@@ -77,14 +78,19 @@ export async function downloadTrack(trackID: number) {
   toast.success(i18n.t('toasts.download-started'))
 
   if (window.ipcRenderer) {
-    await downloadViaMainProcess(trackID, url, filename)
+    await downloadViaMainProcess(trackID, url, filename, title)
   } else {
     await downloadViaBrowser(trackID, url, filename)
   }
 }
 
 /** 桌面端：主进程流式写盘，进度经 AudioDownloadProgress IPC 推送 */
-async function downloadViaMainProcess(trackID: number, url: string, filename: string) {
+async function downloadViaMainProcess(
+  trackID: number,
+  url: string,
+  filename: string,
+  title: string
+) {
   try {
     const result = await window.ipcRenderer!.invoke(IpcChannels.DownloadAudioToDisk, {
       id: trackID,
@@ -92,6 +98,10 @@ async function downloadViaMainProcess(trackID: number, url: string, filename: st
       filename,
     })
     setDownloadStatus(trackID, 'completed', { savedPath: result?.path })
+    // 持久化已下载记录（跨重启可见、可定位；见 states/downloads.ts）
+    if (result?.path) {
+      recordDownloadedItem({ id: trackID, title, filename, savedPath: result.path })
+    }
   } catch (error) {
     const message = String((error as Error)?.message ?? error)
     if (message.includes('cancelled')) {

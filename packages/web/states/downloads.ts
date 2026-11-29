@@ -60,3 +60,63 @@ export const clearFinishedDownloads = () => {
 
 export const activeDownloadCount = () =>
   downloads.tasks.filter(t => t.status === 'downloading').length
+
+// ── 已下载记录（持久化）────────────────────────────────────────────────
+// 任务列表是会话态；已下载记录跨重启保留（localStorage），让磁盘上的
+// 下载资产在应用内可见、可定位。移除仅删记录，不动磁盘文件。
+
+export interface DownloadedItem {
+  id: number
+  title: string
+  filename: string
+  savedPath: string
+  finishedAt: number
+}
+
+const DOWNLOADED_STORAGE_KEY = 'downloadedItems'
+const MAX_DOWNLOADED_ITEMS = 200
+
+const loadDownloaded = (): DownloadedItem[] => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DOWNLOADED_STORAGE_KEY) || '[]')
+    if (!Array.isArray(raw)) return []
+    return raw.filter(
+      (item): item is DownloadedItem =>
+        typeof item === 'object' &&
+        item !== null &&
+        typeof item.id === 'number' &&
+        typeof item.savedPath === 'string'
+    )
+  } catch {
+    return []
+  }
+}
+
+export const downloaded = proxy<{ items: DownloadedItem[] }>({ items: loadDownloaded() })
+
+const persistDownloaded = () => {
+  try {
+    localStorage.setItem(DOWNLOADED_STORAGE_KEY, JSON.stringify(downloaded.items))
+  } catch {
+    /* ignore */
+  }
+}
+
+export const recordDownloadedItem = (item: Omit<DownloadedItem, 'finishedAt'>) => {
+  downloaded.items = [
+    { ...item, finishedAt: Date.now() },
+    // 同曲目去重置顶
+    ...downloaded.items.filter(existing => existing.id !== item.id),
+  ].slice(0, MAX_DOWNLOADED_ITEMS)
+  persistDownloaded()
+}
+
+export const removeDownloadedItem = (id: number) => {
+  downloaded.items = downloaded.items.filter(item => item.id !== id)
+  persistDownloaded()
+}
+
+export const clearDownloadedItems = () => {
+  downloaded.items = []
+  persistDownloaded()
+}

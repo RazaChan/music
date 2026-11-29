@@ -812,3 +812,24 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 - 单测 123 全绿；`test:types` 0 error；lint 零新增
 - CDP 冒烟 **56/56**：新增场景 15——真实搜索"周杰伦"切 MV tab 网格渲染
 - MV 实际播放画面需人工确认（headless 不做视频播放断言）
+
+## 34. 方向 C 第三批落地记录（2026-11-29）—— 桌面离线资产可见化
+
+### 交付内容
+
+- **已下载记录持久化**（`states/downloads.ts`）：下载完成写入 localStorage（去重置顶、上限 200、损坏降级），跨重启保留；`recordDownloadedItem` / `removeDownloadedItem`（仅删记录不动文件）/ `clearDownloadedItems`
+- **下载面板"已下载"区**：任务列表下方分区显示持久记录（标题/文件名/定位文件/移除/清空列表）
+- **播放徽标"缓存"标识**：`_fetchAudioSource` 的 quality 增加 `fromCache`（本地缓存 URL 判定），NowPlaying 徽标追加"· 缓存"——断网可播成为可见信号
+
+### dev 环境排障记录（本次会话实际踩到，三条硬经验）
+
+1. **watch 启动竞态**：`build.main.ts` 的 `ctx.watch()` 首次构建是异步的，`runApp()` 可能拉起 dist 里的**陈旧产物**——本例是此前手动非 watch 构建留下的 production 包，appServer 错走 prod 端口分支（绑 42710 而非 dev 的 30001）。修复：runApp 前显式 `await ctx.rebuild()`
+2. **waitOn 30s 超时雪崩**：冷启动 vite（大 monorepo + Windows）可超 30s → desktop 任务退出 → turbo 连带取消并行任务（vite/server 全灭）。修复：timeout 提到 120s
+3. **42710 双栈分裂**：vite 绑 `::`、electron 绑 `127.0.0.1` 可同时"监听成功"——curl 走 IPv4 命中 electron 的 Fastify（404 JSON），表现为"vite 活了但全是 404"。排查端口问题先 `Get-NetTCPConnection` 看**全部**监听者与地址族
+
+另：后台 dev 任务必须用 harness 的 run_in_background（nohup & 在工具调用结束时会不可靠地被回收）。
+
+### 验证
+
+- 单测 web **126** 全绿（+downloads 持久化 2、+quality fromCache 1、queue 断言更新）；`test:types` 0 error；lint 零新增
+- CDP 冒烟 **57/57**：S6 扩展——预置 localStorage 下载记录 → 重开面板显示"已下载"区

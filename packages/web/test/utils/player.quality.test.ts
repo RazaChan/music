@@ -105,7 +105,23 @@ describe('音质档位传递与实际音质状态', () => {
     const p = makePlayer([11], 0)
     await playAudio(p)
     // 请求 exhigh 但上游按权益降级给了 standard —— 如实记录
-    expect(p.audioQuality).toEqual({ level: 'standard', br: 128000, source: 'netease' })
+    expect(p.audioQuality).toEqual({ level: 'standard', br: 128000, source: 'netease', fromCache: false })
+  })
+
+  it('缓存命中的音源如实标记 fromCache（断网可播的可见信号）', async () => {
+    mocks.fetchAudioSource.mockResolvedValue({
+      data: [
+        {
+          url: 'http://127.0.0.1:42710/r3playx/audio/11-320000.mp3',
+          level: 'exhigh',
+          br: 320000,
+          source: 'netease',
+        },
+      ],
+    })
+    const p = makePlayer([11], 0)
+    await playAudio(p)
+    expect(p.audioQuality?.fromCache).toBe(true)
   })
 
   it('切歌时清空上一首的音质信息', async () => {

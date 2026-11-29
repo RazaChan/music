@@ -56,7 +56,9 @@ if (argv.watch) {
   waitOn(
     {
       resources: [`http://127.0.0.1:${process.env.ELECTRON_WEB_SERVER_PORT}/index.html`],
-      timeout: 30000,
+      // 冷启动的 vite（大 monorepo + Windows）可能远超 30s——超时会让
+      // desktop 任务退出并连带 turbo 取消其他并行任务（vite/server 全灭）
+      timeout: 120000,
     },
     (err: Error | null) => {
       if (err) {
@@ -92,6 +94,10 @@ if (argv.watch) {
           ],
         })
           .then(async ctx => {
+            // 先显式构建一次再启动：watch() 的首次构建是异步的，若直接
+            // runApp 可能拉起 dist 里的陈旧产物（例如此前手动跑过非 watch
+            // 构建留下的 production 包——appServer 会错走 prod 端口分支）
+            await ctx.rebuild()
             await ctx.watch()
             console.log(pc.yellow(`⚡ Run App`))
             if (child) child.kill()

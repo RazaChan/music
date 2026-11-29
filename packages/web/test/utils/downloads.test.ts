@@ -84,3 +84,32 @@ describe('下载任务状态', () => {
     expect(activeDownloadCount()).toBe(1)
   })
 })
+
+describe('已下载记录（持久化）', () => {
+  beforeEach(() => {
+    localStorage.removeItem('downloadedItems')
+  })
+
+  it('完成记录去重置顶并写入 localStorage', async () => {
+    const { recordDownloadedItem, downloaded } = await import('@/web/states/downloads')
+    recordDownloadedItem({ id: 1, title: 'A', filename: 'a.mp3', savedPath: '/dl/a.mp3' })
+    recordDownloadedItem({ id: 2, title: 'B', filename: 'b.flac', savedPath: '/dl/b.flac' })
+    recordDownloadedItem({ id: 1, title: 'A', filename: 'a.mp3', savedPath: '/dl/a.mp3' })
+    expect(downloaded.items.map(i => i.id)).toEqual([1, 2])
+    const persisted = JSON.parse(localStorage.getItem('downloadedItems') || '[]')
+    expect(persisted).toHaveLength(2)
+    expect(persisted[0].savedPath).toBe('/dl/a.mp3')
+  })
+
+  it('移除仅删记录；清空清空全部', async () => {
+    const { recordDownloadedItem, removeDownloadedItem, clearDownloadedItems, downloaded } =
+      await import('@/web/states/downloads')
+    recordDownloadedItem({ id: 1, title: 'A', filename: 'a.mp3', savedPath: '/dl/a.mp3' })
+    recordDownloadedItem({ id: 2, title: 'B', filename: 'b.mp3', savedPath: '/dl/b.mp3' })
+    removeDownloadedItem(1)
+    expect(downloaded.items.map(i => i.id)).toEqual([2])
+    clearDownloadedItems()
+    expect(downloaded.items).toEqual([])
+    expect(JSON.parse(localStorage.getItem('downloadedItems') || '["x"]')).toEqual([])
+  })
+})

@@ -63,7 +63,12 @@ export class Player {
   shuffle: boolean = false
   fmTrack: Track | null = null
   /** 当前曲目音源的实际音质信息（level 为上游/缓存回报的真实档位，可能因权益降级） */
-  audioQuality: { level: string | null; br: number | null; source: string | null } | null = null
+  audioQuality: {
+    level: string | null
+    br: number | null
+    source: string | null
+    fromCache: boolean
+  } | null = null
   /** 持久化数据版本标记，随 JSON.stringify(player) 一起写入 localStorage */
   __v: number = PLAYER_STATE_VERSION
 
@@ -357,6 +362,8 @@ export class Player {
               level: info.level ?? null,
               br: info.br ?? null,
               source: info.source ?? null,
+              // 本地缓存命中（url 指向本地服务的缓存路由）——断网也能播
+              fromCache: !!audio && audio.includes(appName.toLowerCase()),
             }
           : null,
       }

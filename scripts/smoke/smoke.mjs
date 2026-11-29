@@ -423,6 +423,23 @@ const s6b = await evaluate(`(() => ({
 }))()`)
 check('S6 点击后任务面板展开（空态）', s6b.panelExists)
 
+// 预置一条已下载记录（localStorage 持久层），重开面板应显示"已下载"区
+await evaluate(`localStorage.setItem('downloadedItems', JSON.stringify([{ id: 999001, title: 'Smoke Downloaded', filename: 'smoke.flac', savedPath: 'C:/fake/smoke.flac', finishedAt: Date.now() }]))`)
+{
+  const loaded = waitEvent('Page.loadEventFired')
+  await send('Page.navigate', { url: 'http://127.0.0.1:42710/?s6b#/' })
+  await loaded
+  await sleep(2000)
+}
+await evaluate(`document.querySelector('[data-testid="downloads-button"]')?.click()`)
+await sleep(600)
+const s6c = await evaluate(`(() => {
+  const panel = document.querySelector('[data-testid="downloads-panel"]')
+  return { panel: !!panel, hasItem: panel?.textContent?.includes('Smoke Downloaded') ?? false }
+})()`)
+check('S6 已下载记录跨重启持久显示（离线资产可见）', s6c.panel && s6c.hasItem, s6c)
+await evaluate(`localStorage.removeItem('downloadedItems')`)
+
 await send('Emulation.clearDeviceMetricsOverride')
 
 // =================================================================================

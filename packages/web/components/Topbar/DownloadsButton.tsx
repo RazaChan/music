@@ -12,7 +12,10 @@ import { cx } from '@emotion/css'
 import Icon from '@/web/components/Icon'
 import {
   downloads,
+  downloaded,
   clearFinishedDownloads,
+  clearDownloadedItems,
+  removeDownloadedItem,
   DownloadTask,
 } from '@/web/states/downloads'
 import {
@@ -102,6 +105,7 @@ const TaskRow = ({ task }: { task: DownloadTask }) => {
 const DownloadsButton = () => {
   const { t } = useTranslation()
   const { tasks } = useSnapshot(downloads)
+  const { items: downloadedItems } = useSnapshot(downloaded)
   const [open, setOpen] = useState(false)
   const activeCount = tasks.filter(task => task.status === 'downloading').length
   const hasFinished = tasks.some(task => task.status !== 'downloading')
@@ -157,7 +161,7 @@ const DownloadsButton = () => {
               </div>
             </div>
 
-            {tasks.length === 0 ? (
+            {tasks.length === 0 && downloadedItems.length === 0 ? (
               <div className='px-3 py-8 text-center text-14 font-medium text-black/40 dark:text-white/40'>
                 {t`downloads.empty`}
               </div>
@@ -166,6 +170,54 @@ const DownloadsButton = () => {
                 {tasks.map(task => (
                   <TaskRow key={task.id} task={task} />
                 ))}
+
+                {/* 已下载（持久化，跨重启保留；移除仅删记录不动文件） */}
+                {downloadedItems.length > 0 && (
+                  <>
+                    <div className='mt-2 flex items-center justify-between px-3 pb-1 pt-2'>
+                      <div className='text-12 font-medium uppercase tracking-wider text-black/40 dark:text-white/40'>
+                        {t`downloads.downloaded-section`}
+                      </div>
+                      <button
+                        onClick={clearDownloadedItems}
+                        className='text-12 font-bold text-black/30 hover:text-black/60 dark:text-white/30 dark:hover:text-white/60'
+                      >
+                        {t`downloads.clear-list`}
+                      </button>
+                    </div>
+                    {downloadedItems.map(item => (
+                      <div
+                        key={item.id}
+                        className='rounded-12 p-3 transition-colors hover:bg-black/5 dark:hover:bg-white/5'
+                      >
+                        <div className='flex items-center justify-between gap-3'>
+                          <div className='min-w-0 grow'>
+                            <div className='line-clamp-1 text-14 font-bold'>{item.title}</div>
+                            <div className='mt-0.5 line-clamp-1 text-12 font-medium text-black/40 dark:text-white/40'>
+                              {item.filename}
+                            </div>
+                          </div>
+                          <div className='flex shrink-0 items-center gap-1'>
+                            <button
+                              title={t`downloads.show-in-folder`}
+                              onClick={() => showDownloadInFolder(item.savedPath)}
+                              className='flex h-8 w-8 items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10'
+                            >
+                              <Icon name='download' className='h-4 w-4' />
+                            </button>
+                            <button
+                              title={t`downloads.remove-record`}
+                              onClick={() => removeDownloadedItem(item.id)}
+                              className='flex h-8 w-8 items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10'
+                            >
+                              <Icon name='x' className='h-4 w-4' />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </>
+                )}
               </div>
             )}
           </motion.div>
