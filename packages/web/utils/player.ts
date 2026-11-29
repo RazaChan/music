@@ -115,13 +115,25 @@ export class Player {
     // muted Howl with html5 preload=auto that downloads the full track, and
     // _initFM would fire network calls — all for a window that never plays.
     if (!isLyricsWindow) {
-      // 恢复上次进度：pendingSeek 在音频 load 后应用，播放仍保持暂停
+      // 恢复期的进度先同步就位（UI 立即显示），音频加载让位首屏
       if (restored._progress !== undefined && this.trackID) {
         this._progress = restored._progress
         this._pendingSeek = restored._progress
       }
-      if (this.trackID) this._playAudio(false) // just load the audio, not play
-      this._initFM()
+      // 首屏优先（启动性能基线 §37：模块图执行占热启动 75%+）：
+      // 恢复态的音频/FM 加载推迟到空闲。恢复到"可播"略延迟，但恢复
+      // 本就不自动出声，用户无感；若用户在空闲回调前已开始播放则不覆盖。
+      const restoredTrackID = this.trackID
+      const schedule: (cb: () => void) => void =
+        'requestIdleCallback' in window
+          ? cb => window.requestIdleCallback(cb, { timeout: 2000 })
+          : cb => window.setTimeout(cb, 200)
+      schedule(() => {
+        if (restoredTrackID && this.state === State.Ready && this.trackID === restoredTrackID) {
+          this._playAudio(false) // just load the audio, not play
+        }
+        this._initFM()
+      })
     }
     this._initMediaSession()
 
