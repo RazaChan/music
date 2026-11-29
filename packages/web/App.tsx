@@ -6,6 +6,7 @@ import useIsMobile from '@/web/hooks/useIsMobile'
 import LayoutMobile from '@/web/components/LayoutMobile'
 import ScrollRestoration from '@/web/components/ScrollRestoration'
 import Toaster from './components/Toaster'
+import OfflineBanner from './components/OfflineBanner'
 import useApplyKeyboardShortcuts from './hooks/useApplyKeyboardShortcuts'
 import { MotionConfig } from 'framer-motion'
 const App = () => {
@@ -21,6 +22,7 @@ const App = () => {
       <MotionConfig reducedMotion='user'>
         {isMobile ? <LayoutMobile /> : <Layout />}
       </MotionConfig>
+      <OfflineBanner />
       <Toaster />
       {/* What's this for */}
       <ScrollRestoration />

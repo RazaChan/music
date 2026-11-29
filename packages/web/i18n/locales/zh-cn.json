@@ -35,7 +35,8 @@
     "alternative-source": "替代音源",
     "cancel": "取消",
     "confirm": "确定",
-    "cached": "缓存"
+    "cached": "缓存",
+    "offline-hint": "当前离线 —— 仅缓存内容可播放"
   },
   "navigation": {
     "goBack": "返回",

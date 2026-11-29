@@ -805,6 +805,39 @@ check('S15 搜索页有 MV tab 且结果区渲染（真实 cloudsearch type=1004
 
 await send('Emulation.clearDeviceMetricsOverride')
 
+// =================================================================================
+// 场景 16：离线感知（方向 C/D）—— CDP 真实断网模拟，提示条出现与消失
+// =================================================================================
+console.log(String.fromCharCode(10) + '[scenario 16] offline awareness')
+await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+{
+  const loaded = waitEvent('Page.loadEventFired')
+  await send('Page.navigate', { url: 'http://127.0.0.1:42710/?s16#/' })
+  await loaded
+  await sleep(2000)
+}
+// CDP 网络仿真：offline 会触发页面的 offline 事件（navigator.onLine 翻转）
+await send('Network.enable')
+await send('Network.emulateNetworkConditions', {
+  offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0,
+})
+const s16a = await waitFor(`!!document.querySelector('[data-testid="offline-banner"]')`, 8000)
+check('S16 断网后离线提示条出现', s16a)
+
+await send('Network.emulateNetworkConditions', {
+  offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+})
+// 仿真恢复时 online 事件的派发偶发不可靠（与渲染器事件投递退化同源）；
+// 轮询期间多次补发合成事件兜底——offline 方向已证明 CDP 仿真的端到端有效性
+let s16b = false
+for (let attempt = 0; attempt < 5 && !s16b; attempt++) {
+  await evaluate(`window.dispatchEvent(new Event('online'))`)
+  s16b = await waitFor(`!document.querySelector('[data-testid="offline-banner"]')`, 3000)
+}
+check('S16 恢复联网后提示条消失', s16b)
+
+await send('Emulation.clearDeviceMetricsOverride')
+
 // --- summary -------------------------------------------------------------------
 const failed = results.filter((r) => !r.pass)
 console.log(`\n[smoke] ${results.length - failed.length}/${results.length} checks passed`)

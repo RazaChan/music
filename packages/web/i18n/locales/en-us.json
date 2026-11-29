@@ -35,7 +35,8 @@
     "alternative-source": "Alternative source",
     "cancel": "Cancel",
     "confirm": "Confirm",
-    "cached": "Cached"
+    "cached": "Cached",
+    "offline-hint": "You are offline — only cached tracks can play"
   },
   "navigation": {
     "goBack": "Go back",

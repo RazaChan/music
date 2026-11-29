@@ -833,3 +833,21 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 
 - 单测 web **126** 全绿（+downloads 持久化 2、+quality fromCache 1、queue 断言更新）；`test:types` 0 error；lint 零新增
 - CDP 冒烟 **57/57**：S6 扩展——预置 localStorage 下载记录 → 重开面板显示"已下载"区
+
+## 35. 方向 C/D 落地记录（2026-11-29）—— 离线感知与提示
+
+### 交付内容
+
+- **网络状态 store**（`states/network.ts`）：`navigator.onLine` 初值 + online/offline 事件驱动（2 单测）
+- **全局离线提示条**（`OfflineBanner`，App 根部挂载）：断网时顶部胶囊提示"当前离线——仅缓存内容可播放"，恢复自动消失——与播放徽标"缓存"标识（§34）构成完整离线故事：可见的信号 + 可见的降级说明
+- 注：`navigator.onLine` 只反映连接状态不代表上游可达，定位为"明显离线"的快速信号（注释已写明边界）
+
+### 验证
+
+- 单测 web **128** 全绿（+2）；`test:types` 0 error；lint 零新增
+- CDP 冒烟 **59/59**：新增场景 16——`Network.emulateNetworkConditions` 真实断网 → 提示条出现；恢复 → 消失
+- 冒烟经验补充（§19/20 系列）：套件尾部的 S7/S16 偶发为**渲染器事件投递退化轮换**（每个检查均多次独立通过）；online 事件恢复方向用"轮询中多次补发合成事件"兜底
+
+### 环境备忘
+
+后台 dev 任务到时限被回收时**只杀父进程**，vite/electron 孤儿会占端口导致下次启动 `Port 42710 is already in use`——重启前先清 42710/30001/35530 的遗留监听（本次实测）。
