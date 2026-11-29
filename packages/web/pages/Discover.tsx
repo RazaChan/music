@@ -7,6 +7,7 @@ import { fetchTracksWithReactQuery } from '@/web/api/hooks/useTracks'
 import { fetchTopPlaylist } from '@/web/api/playlist'
 import player from '@/web/states/player'
 import { sampleSize } from 'lodash-es'
+import { buildTrackSourceMap } from '@/web/utils/discoverSource'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -17,6 +18,8 @@ interface DiscoverAlbum {
   id: number
   coverUrl: string
   large: boolean
+  /** 来源歌单名（抽样溯源，悬停显示"来自哪"） */
+  source?: string
 }
 
 interface DiscoverData {
@@ -72,8 +75,10 @@ const getAlbumsFromAPI = async (cat?: string): Promise<DiscoverData> => {
     })
   )
 
-  let ids: number[] = []
-  playlists.forEach(playlist => playlist?.playlist?.trackIds?.forEach(t => ids.push(t.id)))
+  const { ids: mergedIds, trackSource } = buildTrackSourceMap(
+    playlists.map(p => p?.playlist ?? {})
+  )
+  let ids: number[] = mergedIds
   if (!ids.length) return { albums: [], trackIDs: [] }
   ids = sampleSize(ids, 100)
 
@@ -92,6 +97,7 @@ const getAlbumsFromAPI = async (cat?: string): Promise<DiscoverData> => {
       id: t.al?.id as number,
       coverUrl: t.al?.picUrl as string,
       large: false,
+      source: trackSource.get(t.id),
     })
   })
 

@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom'
 import { prefetchAlbum } from '@/web/api/hooks/useAlbum'
 import { prefetchPlaylist } from '@/web/api/hooks/usePlaylist'
 import { useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
 const sizes = {
   small: {
     sm: 'sm',
@@ -38,10 +39,11 @@ const CoverWall = ({
   albums,
   playlists,
 }: {
-  albums?: { id: number; coverUrl: string; large: boolean }[]
+  albums?: { id: number; coverUrl: string; large: boolean; source?: string }[]
   playlists?: { id: number; coverUrl: string; large: boolean }[]
 }) => {
   const navigate = useNavigate()
+  const { t } = useTranslation()
   const breakpoint = useBreakpoint()
 
   return (
@@ -54,16 +56,27 @@ const CoverWall = ({
       )}
     >
       {albums?.map(album => (
-        <Image
-          src={resizeImage(album.coverUrl, sizeForBreakpoint(album.large, breakpoint))}
+        <div
           key={album.id}
-          className={cx(
-            'aspect-square h-full w-full rounded-20 lg:rounded-24',
-            album.large && 'col-span-2 row-span-2'
+          className={cx('group relative', album.large && 'col-span-2 row-span-2')}
+          title={album.source ? t('discover.from-playlist', { name: album.source }) : undefined}
+        >
+          <Image
+            src={resizeImage(album.coverUrl, sizeForBreakpoint(album.large, breakpoint))}
+            className='aspect-square h-full w-full rounded-20 lg:rounded-24'
+            onClick={() => navigate(`/album/${album.id}`)}
+            onMouseOver={() => prefetchAlbum({ id: album.id })}
+          />
+          {/* 来源溯源：悬停显示这张封面来自哪个歌单（Discover 传入） */}
+          {album.source && (
+            <div
+              data-testid='discover-source'
+              className='pointer-events-none absolute inset-x-0 bottom-0 line-clamp-1 rounded-b-20 bg-gradient-to-t from-black/70 to-transparent px-3 pb-2 pt-6 text-left text-12 font-bold text-white opacity-0 transition-opacity duration-300 group-hover:opacity-100 lg:rounded-b-24'
+            >
+              {t('discover.from-playlist', { name: album.source })}
+            </div>
           )}
-          onClick={() => navigate(`/album/${album.id}`)}
-          onMouseOver={() => prefetchAlbum({ id: album.id })}
-        />
+        </div>
       ))}
       {playlists?.map(playlist => (
         <Image

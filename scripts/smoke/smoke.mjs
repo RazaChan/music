@@ -696,6 +696,14 @@ const s11c = await waitFor(`(() => {
 })()`, 15000)
 check('S11 换一批后仍到达定义态', s11c)
 
+// 来源溯源：封面墙瓦片带"来自哪个歌单"的悬停标注（ featured 池的歌单名来自真实 API ）
+const s11d = await waitFor(`document.querySelectorAll('[data-testid="discover-source"]').length > 0`, 12000)
+const s11e = await evaluate(`(() => {
+  const el = document.querySelector('[data-testid="discover-source"]')
+  return { count: document.querySelectorAll('[data-testid="discover-source"]').length, sample: el?.textContent?.slice(0, 40) ?? '' }
+})()`)
+check('S11 封面带来源溯源标注（悬停可见）', s11d && s11e.count > 0 && s11e.sample.length > 0, s11e)
+
 await send('Emulation.clearDeviceMetricsOverride')
 
 // =================================================================================

@@ -239,7 +239,8 @@
     "direction-cantonese": "粤语",
     "direction-instrumental": "纯音乐",
     "refresh": "换一批",
-    "play-all": "播放"
+    "play-all": "播放",
+    "from-playlist": "来自「{{name}}」"
   },
   "playlist": {
     "create": "新建歌单",

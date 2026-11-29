@@ -239,7 +239,8 @@
     "direction-cantonese": "Cantonese",
     "direction-instrumental": "Instrumental",
     "refresh": "Shuffle",
-    "play-all": "Play"
+    "play-all": "Play",
+    "from-playlist": "From \"{{name}}\""
   },
   "playlist": {
     "create": "New playlist",
