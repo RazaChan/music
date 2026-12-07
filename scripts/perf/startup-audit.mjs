@@ -20,7 +20,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const APP_URL = 'http://127.0.0.1:42710/#/'
+const APP_URL = process.env.PERF_URL ?? 'http://127.0.0.1:42710/#/'
 const RUNS = 3
 const SETTLE_MS = 3500 // 等 first-api 等尾部埋点
 const BROWSER_CANDIDATES = [

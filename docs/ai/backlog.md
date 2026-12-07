@@ -906,3 +906,15 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 
 - web 131 单测全绿；`test:types` 0 error；lint 不变
 - 生产构建实测对比（before/after chunk 表）；GSAP 使用面逐一 grep 核实（避免误删）
+
+## 40. 方向 D（2026-12-08）—— 生产启动基线 + 包体候选决策
+
+### 交付内容
+
+- **i18n 动态 import 候选否决**（有数据）：两份 locale JSON 合计仅 ~16KB raw（gzip ~5KB），不值得初始化时序风险；bundle 审计里的 80KB 是 i18next 核心（UI 必需）。react-ga4（~8KB gzip）暂缓；hls 二级懒加载保留观望——决策表入 `docs/perf/bundle-audit.md`
+- **生产启动基线**：audit 脚本支持 `PERF_URL` 参数 + `pnpm perf:startup:prod`；因 fnm/pnpm exec 在后台任务环境失灵，新增零依赖静态服务器 `scripts/perf/serve-static.mjs`
+- **生产基线数据**（热，无浏览器缓存）：FCP **324ms**、模块图 214ms、挂载 322ms、34 请求 / 1133KB JS——对比 dev 热基线（FCP 524 / 420 / 514 / 221 请求），差距几乎全部来自 dev 的未压缩+模块解析税。生产启动健康；§38 idle 快赢在生产收益更明显
+
+### 经验
+
+- fnm 管理的 node 在 harness 后台任务里通过 `pnpm exec` 拉起会报 "necessary environment variables" 错——审计/服务型脚本直接走 `node <file>` 最稳
