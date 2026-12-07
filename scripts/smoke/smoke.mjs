@@ -846,6 +846,64 @@ check('S16 恢复联网后提示条消失', s16b)
 
 await send('Emulation.clearDeviceMetricsOverride')
 
+// =================================================================================
+// 场景 17：多选批量操作（歌单管理补全）—— 公共歌单页进入多选、勾选、操作条
+// =================================================================================
+console.log(String.fromCharCode(10) + '[scenario 17] multi-select')
+await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+{
+  const loaded = waitEvent('Page.loadEventFired')
+  await send('Page.navigate', { url: 'http://127.0.0.1:42710/?s17#/playlist/60198' })
+  await loaded
+  await sleep(3500)
+}
+// 右键第一首曲目 → 菜单里点"多选"
+// 注意：#main 的第一个 img 是页头封面，曲目行封面是 h-14
+const s17a = await evaluate(`(() => {
+  const cover = document.querySelector('#main img.h-14')
+  if (!cover) return { rowFound: false }
+  cover.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 200, clientY: 300 }))
+  return { rowFound: true }
+})()`)
+await sleep(700)
+const s17b = await evaluate(`(() => {
+  const item = [...document.querySelectorAll('*')].find(el =>
+    el.children.length === 0 && ['多选', 'Select multiple'].includes(el.textContent?.trim() ?? ''))
+  if (item) item.click()
+  return { menuItem: !!item }
+})()`)
+await sleep(700)
+const s17c = await evaluate(`(() => ({
+  bar: !!document.querySelector('[data-testid="selection-bar"]'),
+  count: document.querySelector('[data-testid="selection-count"]')?.textContent ?? '',
+  checkboxes: document.querySelectorAll('input[aria-label="select"]').length,
+}))()`)
+check('S17 右键进入多选：操作条与勾选框出现', s17b.menuItem && s17c.bar && s17c.checkboxes > 0, s17c)
+
+// 点击另一个勾选行 → 计数 +1（未登录公共歌单：无"从歌单删除"）
+await evaluate(`(() => {
+  const box = document.querySelectorAll('input[aria-label="select"]')[1]
+  if (!box) return
+  // 点到勾选框所在的整行（点击冒泡到行的 handleClick → 多选态 toggleSelect）
+  let row = box.parentElement
+  while (row && !(row.className.includes('group') && row.getAttribute('role') !== 'slider')) row = row.parentElement
+  row?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+})()`)
+await sleep(600)
+const s17d = await evaluate(`(() => ({
+  count: document.querySelector('[data-testid="selection-count"]')?.textContent ?? '',
+  removeHidden: !document.querySelector('[data-testid="selection-remove"]'),
+}))()`)
+check('S17 勾选行计数更新；非自建歌单隐藏批量删除', s17d.removeHidden && s17d.count.includes('2'), s17d)
+
+// 退出多选
+await evaluate(`document.querySelector('[data-testid="selection-exit"]')?.click()`)
+await sleep(600)
+const s17e = await evaluate(`!document.querySelector('[data-testid="selection-bar"]')`)
+check('S17 退出多选后操作条消失', s17e)
+
+await send('Emulation.clearDeviceMetricsOverride')
+
 // --- summary -------------------------------------------------------------------
 const failed = results.filter((r) => !r.pass)
 console.log(`\n[smoke] ${results.length - failed.length}/${results.length} checks passed`)

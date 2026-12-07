@@ -17,12 +17,17 @@ const Track = memo(({
     playingTrackID,
     state,
     handleClick,
+    selectable,
+    selected,
   }: {
     track?: Track
     index: number
     playingTrackID: number
     state: PlayerState
     handleClick: (e: TrackRowEvent, trackID: number) => void
+    /** 多选模式：渲染勾选框（点击由列表层拦截为切换选中） */
+    selectable?: boolean
+    selected?: boolean
   }) => {
     const { showDownloadActions } = useSnapshot(settings)
     return (
@@ -41,6 +46,17 @@ const Track = memo(({
       >
         {/* Right part */}
         <div className='flex items-center'>
+          {/* 多选勾选框 */}
+          {selectable && (
+            <input
+              type='checkbox'
+              checked={!!selected}
+              readOnly
+              tabIndex={-1}
+              aria-label='select'
+              className='mr-3 h-4 w-4 shrink-0 accent-neutral-500'
+            />
+          )}
           {/* Cover */}
           <img
             alt='Cover'

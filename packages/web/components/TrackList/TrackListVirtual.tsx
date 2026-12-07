@@ -1,4 +1,5 @@
 import player from '@/web/states/player'
+import { isSelected, toggleSelect, trackSelection } from '@/web/states/trackSelection'
 import { handleTrackRowEvent, TrackRowEvent } from '@/web/utils/trackActivation'
 import { cx } from '@emotion/css'
 import { useCallback, useMemo } from 'react'
@@ -24,10 +25,18 @@ function TrackList({
   // Only subscribe to the two fields we actually render. Skipping `progress`
   // here is critical: without it, this list re-renders ~12×/s during playback.
   const { trackID, state } = useSnapshot(player)
+  // 多选模式：行点击切换选中，不再触发播放
+  const { active: selecting } = useSnapshot(trackSelection)
 
   // 统一激活规则：移动单击 / 桌面双击 / 键盘 Enter（utils/trackActivation.ts）
   const handleClick = useCallback(
-    (e: TrackRowEvent, id: number) => handleTrackRowEvent(e, id, { onPlay, isLoading }),
+    (e: TrackRowEvent, id: number) => {
+      if (trackSelection.active) {
+        toggleSelect(id)
+        return
+      }
+      handleTrackRowEvent(e, id, { onPlay, isLoading })
+    },
     [isLoading, onPlay]
   )
 
@@ -59,6 +68,8 @@ function TrackList({
               playingTrackID={trackID}
               state={state}
               handleClick={handleClick}
+              selectable={selecting}
+              selected={selecting ? isSelected(track?.id ?? 0) : undefined}
             />
           )
         }}

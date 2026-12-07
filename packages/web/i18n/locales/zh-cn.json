@@ -198,7 +198,8 @@
     "remove-from-library": "从音乐库中移除",
     "copy-r3playx-link": "复制R3PLAYX链接",
     "download": "下载",
-    "remove-from-playlist": "从歌单中删除"
+    "remove-from-playlist": "从歌单中删除",
+    "multi-select": "多选"
   },
   "toast": {},
   "artist": {
@@ -251,5 +252,11 @@
     "delete": "删除",
     "delete-title": "删除歌单？",
     "delete-description": "此操作不可撤销，歌单将从你的账号中删除。"
+  },
+  "selection": {
+    "selected-n": "已选 {n} 首",
+    "select-all": "全选",
+    "added-n": "已添加 {n} 首",
+    "added-n-failed": "已添加 {n} 首（{f} 首失败）"
   }
 }

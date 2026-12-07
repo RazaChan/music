@@ -5,6 +5,7 @@ import { AnimatePresence } from 'framer-motion'
 import toast from 'react-hot-toast'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { enterSelection } from '@/web/states/trackSelection'
 import { useCopyToClipboard } from 'react-use'
 import { useSnapshot } from 'valtio'
 import BasicContextMenu from './BasicContextMenu'
@@ -173,6 +174,16 @@ const TrackContextMenu = () => {
                 },
               ],
             },
+            // 多选模式（批量操作）：歌单详情页内可用
+            ...(currentPlaylistId
+              ? [
+                  {
+                    type: 'item' as const,
+                    label: t`context-menu.multi-select`,
+                    onClick: () => enterSelection(Number(dataSourceID), currentPlaylistId),
+                  },
+                ]
+              : []),
             // 从歌单删除：仅在"自建歌单的详情页"内出现（阶段 4 歌单管理补全）
             ...(currentPlaylistId && myPlaylists?.some(p => p.id === currentPlaylistId)
               ? [

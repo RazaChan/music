@@ -7,6 +7,7 @@ import LayoutMobile from '@/web/components/LayoutMobile'
 import ScrollRestoration from '@/web/components/ScrollRestoration'
 import Toaster from './components/Toaster'
 import OfflineBanner from './components/OfflineBanner'
+import SelectionBar from './components/SelectionBar'
 import useApplyKeyboardShortcuts from './hooks/useApplyKeyboardShortcuts'
 import { perfMarkOnce } from './utils/perf'
 import { useEffect } from 'react'
@@ -27,6 +28,7 @@ const App = () => {
         {isMobile ? <LayoutMobile /> : <Layout />}
       </MotionConfig>
       <OfflineBanner />
+      <SelectionBar />
       <Toaster />
       {/* What's this for */}
       <ScrollRestoration />

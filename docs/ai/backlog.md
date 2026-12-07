@@ -918,3 +918,24 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 ### 经验
 
 - fnm 管理的 node 在 harness 后台任务里通过 `pnpm exec` 拉起会报 "necessary environment variables" 错——审计/服务型脚本直接走 `node <file>` 最稳
+
+## 41. 方向 C（2026-12-08）—— 多选批量操作（歌单管理基建）
+
+### 交付内容
+
+- **多选状态层**（`states/trackSelection.ts` + 5 单测）：全局单例（同一时刻一个列表多选）；toggle 删空自动退出；selectAll 去重截断（上限 300）；上下文歌单 id 用于操作门控
+- **行/列表接入**：共享 Track 行可选勾选框列；TrackListVirtual 在多选态拦截点击为切换选中（不再触发播放）
+- **入口**：曲目右键菜单「多选」（歌单详情页内），带首个曲目与上下文进入
+- **SelectionBar**（App 全局挂载）：已选计数 / 全选（歌单详情上下文，详情查询取 trackIds）/ 批量加入歌单（登录，弹出自有歌单列表，逐曲添加 + 汇总 toast）/ 批量下载（跟随 showDownloadActions）/ 批量从歌单删除（仅自建歌单上下文）/ 退出
+
+### 验证
+
+- 单测 web **136** 全绿（+5）；`test:types` 0 error；lint 零新增
+- CDP 冒烟 **63/63**：S17——右键进入多选（操作条 + 31 勾选框）→ 勾选第二行计数 "已选 2 首" → 非自建歌单隐藏批量删除 → 退出消失
+- 真实批量写入（加入歌单/删除）需登录人工验证（逐曲循环复用已验证的单曲路径）
+
+### 冒烟/环境经验（本批实测）
+
+- **S17 首败的根因是选择器**：`#main` 第一个 img 是页头封面不是曲目行——曲目行封面是 `h-14`，冒烟选择器要精确
+- dev 启动在本机的稳定配方：**fnm multishell 的 Node 24 + POSIX PATH 前置（bash 侧）+ `IS_ELECTRON=yes` + `--filter=web --filter=desktop`**（server 包的 better-sqlite3 绑定是 Node24 ABI，且冒烟不需要 35530）；绕过根 `pnpm dev` 的 cross-env-shell 可避免 fnm 环境坑
+- 套件尾部轮换性 flake 依旧（S8/S16/S1 __v 轮流出），每项均多次独立通过

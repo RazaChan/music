@@ -198,7 +198,8 @@
     "remove-from-library": "Remove from library",
     "copy-r3playx-link": "Copy R3PLAYX Link",
     "download": "Download",
-    "remove-from-playlist": "Remove from playlist"
+    "remove-from-playlist": "Remove from playlist",
+    "multi-select": "Select multiple"
   },
   "toast": {},
   "artist": {
@@ -251,5 +252,11 @@
     "delete": "Delete",
     "delete-title": "Delete playlist?",
     "delete-description": "This cannot be undone. The playlist will be removed from your account."
+  },
+  "selection": {
+    "selected-n": "{n} selected",
+    "select-all": "Select all",
+    "added-n": "Added {n} tracks",
+    "added-n-failed": "Added {n} tracks ({f} failed)"
   }
 }
