@@ -4,13 +4,11 @@ import { isLinux, isMac, isProd, isWindows } from './env'
 const { contextBridge, ipcRenderer } = require('electron')
 
 if (isProd) {
-  const log = require('electron-log/preload')
-  // Guard each transport — the preload/renderer logger in v5+ only exposes
-  // ipc + console (no file transport); old code assumed all transports exist.
-  if (log.transports.file) log.transports.file.level = 'info'
-  if (log.transports.ipc) log.transports.ipc.level = false
+  // electron-log/preload exports an initializer, not a logger.
+  const log = require('electron-log/renderer')
+  log.transports.ipc.level = false
   log.variables.process = 'renderer'
-  contextBridge.exposeInMainWorld('log', log)
+  contextBridge.exposeInMainWorld('log', { functions: log.functions, info: log.info })
 }
 
 contextBridge.exposeInMainWorld('ipcRenderer', {

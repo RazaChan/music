@@ -6,6 +6,10 @@
 const pkg = require('./package.json')
 const electronVersion = pkg.devDependencies.electron.replaceAll('^', '')
 
+// electron-builder 26.15's pnpm collector can flatten incompatible versions
+// with pnpm 8's hoisted layout. Use its installed-tree traversal for packaging.
+process.env.npm_config_user_agent = 'traversal'
+
 module.exports = {
   appId: 'app.r3playx',
   productName: pkg.productName,

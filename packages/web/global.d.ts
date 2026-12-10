@@ -27,7 +27,7 @@ declare global {
       isMac: boolean
       isWindows: boolean
     }
-    log?: ElectronLog
+    log?: Pick<ElectronLog, 'functions' | 'info'>
   }
 }
 
