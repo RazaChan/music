@@ -405,6 +405,8 @@ export class Player {
     } catch {
       track = null
     }
+    // 慢元数据返回时曲目已切走：不覆盖当前曲目，也不拉取旧音源
+    if (this.trackID !== id) return
     if (!track) {
       toast('加载歌曲信息失败')
       // 不能停留在 Loading —— 那会让 UI 永久卡在加载态
@@ -471,6 +473,14 @@ export class Player {
     Howler.unload()
 
     const url = audio.includes('?') ? `${audio}&dash-id=${id}` : `${audio}?dash-id=${id}`
+    let failureReported = false
+    const reportFailure = () => {
+      // new Howl() 与 crossOrigin 后的 node.load() 会对同一 URL 发起两次请求，
+      // onloaderror / onplayerror 可能重复触发：每个 Howl 实例只上报一次失败。
+      if (failureReported || _howler !== howler) return
+      failureReported = true
+      this._handlePlaybackFailure(id, autoplay)
+    }
     const howler = new Howl({
       src: [url],
       format: ['mp3', 'flac', 'webm'],
@@ -480,12 +490,8 @@ export class Player {
       onend: () => {
         this._howlerOnEndCallback()
       },
-      onloaderror: () => {
-        this._handlePlaybackFailure(id, autoplay)
-      },
-      onplayerror: () => {
-        this._handlePlaybackFailure(id, autoplay)
-      },
+      onloaderror: reportFailure,
+      onplayerror: reportFailure,
     })
     _howler = howler
 

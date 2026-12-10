@@ -988,3 +988,25 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 - **回归**：190 项单测与三端类型检查通过。开发版浏览器冒烟 62/66（S5 音质设置和 S7 断点切换共四项首轮未过），隔离复跑 S5、S7 为 6/6。浏览器另用本地 WAV 验证了无 IPC 的进度与实际文件保存；桌面端取消、清理和重试也通过。
 - **真实账号续验（2026-12-10）**：首次创建临时歌单成功，后续创建遇到上游 405「操作频繁」，停止写入并清理。后续用 Windows 候选包完整通过界面新建、重命名、批量加入三首、批量移除两首、单曲移除最后一首和界面删除。每步核对服务端，曲目变更另外完整刷新核对；现有歌单未改动，真实账号列表确认无临时歌单残留。登录状态访问他人的公共歌单，确认不显示重命名和删除按钮。见[人工验收清单](../qa/manual-verification-checklist.md)。
 - **验收环境**：隐藏或最小化 Electron 测试窗口时，虚拟列表可能未挂载曲目行，但歌单标题与服务端曲目均正常。让候选包测试窗口可见后完成了界面验收，不把隐藏窗口的断言超时记为曲目丢失。
+
+## 45. 方向 A（2026-12-10）—— 候选包播放器核心验收 + 失败竞态修复
+
+### 验收（Windows x64 `release/rc` 解包候选包，隔离 userData）
+- 清单 §1 六项全部覆盖：进度恢复（静音冷恢复 + 手动续播）、音量 0 恢复、93 首随机队列原样恢复、末首插歌追加队尾、失败反馈（每首重试一次、连续 10 首停止并暂停）、找不到歌曲（单测锁定，生产未挂 `window.player`）。
+
+### 修复的真实竞态（`web/utils/player.ts`）
+1. **同一 Howl 重复错误事件**：`new Howl()` 内部已发起加载，随后为 CORS 设置 `crossOrigin` 又调 `node.load()`；失败时 `onloaderror` / `onplayerror` 可能对同一实例触发多次。旧代码会把一次失败计成多次（跳过重试、双倍计数），在上限曲目上甚至会重置 `_retriedTrackID` 后重新拉起播放并继续跳歌。修复：每个 Howl 实例经 `reportFailure` 只上报一次，且校验 `_howler === howler`。
+2. **`_playTrack` 慢元数据覆盖**：`await _fetchTrack(id)` 后未校验 `this.trackID === id`，慢响应会覆盖已切走的 `_track` 并拉取旧音源。修复：返回后前置 `if (this.trackID !== id) return`。
+
+### 测试与验证
+- 新增 3 个回归用例（`player.failure.test.ts`），修复前 3/3 红（含 `expected 'playing' to be 'paused'`），修复后全绿。
+- 门禁：Web 143 / Desktop 38 / Server 12 单测全绿，三端 `tsc` 0 error；`player.ts` lint 维持 HEAD 既存 10 个错误，零新增。
+- 重打 `release/rc` 后真机复跑进度恢复与 S1–S4 全过。
+
+### 冒烟/QA 经验（后续脚本必读）
+- **不要拿 `localStorage` 轮询当实时播放器状态**：持久化有 1s+ 节流，上限停止瞬间内存已是第 10 首而 localStorage 仍停在上一首，2.5s 后落盘完成会被误判为「停止后又跳歌」。实时断言用 `window.howler._src` 与 `window.howler._sounds[0]._node.paused`。
+- **真实 Howler 与单测 mock 的差异**：`new Howl()` + `crossOrigin` 后的 `node.load()` 会中止首个请求再发第二个；CDP `Fetch.failRequest` 下每个 Howl 通常只有 1 个有效媒体请求入网，但 `onloaderror`/`onplayerror` 双通道仍可能重复回调，单测必须覆盖同一实例重复报错。
+- **主列表行无 `data-track-id`**：`Track.tsx` 主列表用 `#main img.h-14` 定位；`data-track-id` 只在右侧队列 `PlayingNext.tsx` 有。`document.querySelector('.no-scrollbar')` 会命中主列表，选队列滚动容器要加 `find(v => v.querySelector('[data-track-id]'))`。
+- **音量滑块点 0**：点在轨道内 1px 会得到 ~0.006 而非 0；点左边界外（`rect.left - 2`）触发钳制到 0。
+- **electron-builder 命令行**：harness 里 `pnpm exec` 报 fnm 环境错；直接 `spawnSync(node, [node_modules/electron-builder/out/cli/cli.js, 'build', '-c', '.electron-builder.config.js', ...], { cwd: 'packages/desktop' })`（`-c` 相对 projectDir；从根目录传 `--projectDir` 会触发 afterPack workspace root 校验）。
+
