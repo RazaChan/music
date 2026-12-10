@@ -12,12 +12,27 @@ import path from 'path'
 import { PassThrough, Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import log from './log'
+import store from './store'
 import { IpcChannels } from '@/shared/IpcChannels'
-import { resolveDownloadPath, sanitizeDownloadFilename } from './utils/downloadFilename'
+import {
+  resolveDownloadPath,
+  resolveDownloadsDir,
+  sanitizeDownloadFilename,
+} from './utils/downloadFilename'
 
 const PROGRESS_INTERVAL_MS = 200
 
-export const getDownloadsDir = () => path.join(app.getPath('userData'), 'downloads')
+export const getDownloadsDir = () =>
+  resolveDownloadsDir(store.get('downloadsDir'), path.join(app.getPath('userData'), 'downloads'), path)
+
+/** 设置/重置自定义下载目录（null 恢复默认）；仅绝对路径生效 */
+export const setDownloadsDir = (dir: string | null) => {
+  if (dir === null) {
+    store.set('downloadsDir', null)
+    return
+  }
+  store.set('downloadsDir', resolveDownloadsDir(dir, getDownloadsDir(), path))
+}
 
 const activeDownloads = new Map<number, { abort: () => void }>()
 

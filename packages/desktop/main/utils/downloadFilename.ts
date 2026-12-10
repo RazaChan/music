@@ -35,3 +35,19 @@ export function resolveDownloadPath(
   if (candidate === root || candidate.startsWith(root + pathImpl.sep)) return candidate
   return null
 }
+
+/**
+ * 解析自定义下载目录：仅接受非空绝对路径，任何其他输入（null/相对路径/
+ * 空白串）都回落默认目录——校验先于使用，与上面同款的目录红线：
+ * 可疑输入不改变任何写盘位置。
+ */
+export function resolveDownloadsDir(
+  stored: unknown,
+  defaultDir: string,
+  pathImpl: Pick<typeof import('path'), 'isAbsolute'>
+): string {
+  if (typeof stored !== 'string') return defaultDir
+  const trimmed = stored.trim()
+  if (!trimmed || !pathImpl.isAbsolute(trimmed)) return defaultDir
+  return trimmed
+}

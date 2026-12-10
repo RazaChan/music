@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import path from 'path'
-import { resolveDownloadPath, sanitizeDownloadFilename } from '../main/utils/downloadFilename'
+import {
+  resolveDownloadPath,
+  resolveDownloadsDir,
+  sanitizeDownloadFilename,
+} from '../main/utils/downloadFilename'
 
 describe('sanitizeDownloadFilename', () => {
   it('常规歌名原样通过', () => {
@@ -48,5 +52,37 @@ describe('resolveDownloadPath', () => {
   it('逃逸目录返回 null', () => {
     expect(resolveDownloadPath(dir, '../evil.mp3', path)).toBeNull()
     expect(resolveDownloadPath(dir, 'sub/../../evil.mp3', path)).toBeNull()
+  })
+})
+
+describe('resolveDownloadsDir（自定义下载目录校验）', () => {
+  const fallback = '/home/user/.config/r3playx/downloads'
+
+  it('合法绝对路径原样使用（posix/win32 分别验证）', () => {
+    expect(resolveDownloadsDir('/mnt/music', fallback, path.posix)).toBe('/mnt/music')
+    expect(resolveDownloadsDir('D:\\Music', fallback, path.win32)).toBe('D:\\Music')
+    expect(resolveDownloadsDir('C:/Music', fallback, path.win32)).toBe('C:/Music')
+  })
+
+  it('null/undefined/非字符串回落默认', () => {
+    expect(resolveDownloadsDir(null, fallback, path.posix)).toBe(fallback)
+    expect(resolveDownloadsDir(undefined, fallback, path.posix)).toBe(fallback)
+    expect(resolveDownloadsDir(123, fallback, path.posix)).toBe(fallback)
+    expect(resolveDownloadsDir({}, fallback, path.posix)).toBe(fallback)
+  })
+
+  it('空串与纯空白回落默认', () => {
+    expect(resolveDownloadsDir('', fallback, path.posix)).toBe(fallback)
+    expect(resolveDownloadsDir('   ', fallback, path.posix)).toBe(fallback)
+  })
+
+  it('相对路径回落默认（含目录穿越形态）', () => {
+    expect(resolveDownloadsDir('downloads', fallback, path.posix)).toBe(fallback)
+    expect(resolveDownloadsDir('../evil', fallback, path.posix)).toBe(fallback)
+    expect(resolveDownloadsDir('..\\evil', fallback, path.win32)).toBe(fallback)
+  })
+
+  it('win32 盘符路径在 posix 下不生效', () => {
+    expect(resolveDownloadsDir('D:\\Music', fallback, path.posix)).toBe(fallback)
   })
 })

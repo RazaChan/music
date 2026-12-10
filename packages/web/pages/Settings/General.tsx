@@ -6,6 +6,11 @@ import { useSnapshot } from 'valtio'
 import { useCallback, useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import { IpcChannels } from '@/shared/IpcChannels'
+import {
+  getDownloadsDirectory,
+  resetDownloadsDirectory,
+  selectDownloadsDirectory,
+} from '@/web/utils/download'
 import { BlockTitle, Button, OptionText, Select, Option, Switch } from './Controls'
 
 function General() {
@@ -107,7 +112,60 @@ function Download() {
           onChange={v => (settings.showDownloadActions = v)}
         />
       </Option>
+      <DownloadDirectory />
     </div>
+  )
+}
+
+/**
+ * 下载目录（仅桌面端：下载由主进程写盘；web 端下载走浏览器保存对话框，
+ * 无应用内目录概念）。自定义目录经系统对话框选取，主进程侧再经
+ * resolveDownloadsDir 校验（仅绝对路径生效）。
+ */
+function DownloadDirectory() {
+  const { t } = useTranslation()
+  const isElectron = !!window.ipcRenderer
+  const [dir, setDir] = useState('')
+
+  const refresh = useCallback(async () => {
+    setDir(await getDownloadsDirectory())
+  }, [])
+
+  useEffect(() => {
+    if (isElectron) refresh()
+  }, [isElectron, refresh])
+
+  if (!isElectron) return null
+
+  return (
+    <Option>
+      <OptionText>
+        {t`settings.download-directory`}
+        {dir ? ` · ${dir}` : ''}
+      </OptionText>
+      <div className='flex gap-2'>
+        <Button
+          onClick={async () => {
+            const picked = await selectDownloadsDirectory()
+            if (picked) {
+              setDir(picked)
+              toast.success(t`settings.download-directory-updated`)
+            }
+          }}
+        >
+          {t`settings.download-directory-change`}
+        </Button>
+        <Button
+          onClick={async () => {
+            await resetDownloadsDirectory()
+            await refresh()
+            toast.success(t`settings.download-directory-updated`)
+          }}
+        >
+          {t`settings.download-directory-reset`}
+        </Button>
+      </div>
+    </Option>
   )
 }
 

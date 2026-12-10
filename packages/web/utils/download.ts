@@ -180,3 +180,20 @@ export function showDownloadInFolder(path: string) {
 export function openDownloadsFolder() {
   window.ipcRenderer?.invoke(IpcChannels.OpenDownloadsFolder)
 }
+
+/** 当前生效的下载目录（桌面端；web 端返回空串） */
+export async function getDownloadsDirectory(): Promise<string> {
+  const dir = await window.ipcRenderer?.invoke(IpcChannels.GetDownloadsDirectory)
+  return typeof dir === 'string' ? dir : ''
+}
+
+/** 系统目录选择对话框；取消返回 null，选中返回生效路径 */
+export async function selectDownloadsDirectory(): Promise<string | null> {
+  const dir = await window.ipcRenderer?.invoke(IpcChannels.SelectDownloadsDirectory)
+  return typeof dir === 'string' ? dir : null
+}
+
+/** 恢复默认下载目录（userData/downloads） */
+export async function resetDownloadsDirectory(): Promise<void> {
+  await window.ipcRenderer?.invoke(IpcChannels.ResetDownloadsDirectory)
+}

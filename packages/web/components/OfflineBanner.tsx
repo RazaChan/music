@@ -23,7 +23,7 @@ const OfflineBanner = () => {
           transition={{ duration: 0.25, ease }}
           className='pointer-events-none fixed left-0 right-0 top-0 z-50 flex justify-center'
         >
-          <div className='mt-2 rounded-full bg-neutral-800/90 px-4 py-1.5 text-12 font-bold text-white shadow-lg backdrop-blur dark:bg-white/90 dark:text-neutral-900'>
+          <div className='mt-2 rounded-full bg-neutral-800/90 px-4 py-1.5 text-12 font-bold text-white shadow-lg backdrop-blur dark:bg-white/90 dark:text-neutral-800'>
             {t`common.offline-hint`}
           </div>
         </motion.div>

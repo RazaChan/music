@@ -1,9 +1,9 @@
-import { BrowserWindow, ipcMain, app, shell, BrowserWindowConstructorOptions, App } from 'electron'
+import { BrowserWindow, ipcMain, app, shell, dialog, BrowserWindowConstructorOptions, App } from 'electron'
 import { join } from 'path'
 import store from './store'
 import { IpcChannels, IpcChannelsParams } from '@/shared/IpcChannels'
 import cache from './cache'
-import { cancelAudioDownload, downloadAudioToDisk, getDownloadsDir } from './downloader'
+import { cancelAudioDownload, downloadAudioToDisk, getDownloadsDir, setDownloadsDir } from './downloader'
 import log from './log'
 import Store from 'electron-store'
 import { TypedElectronStore } from './store'
@@ -327,6 +327,25 @@ function initOtherIpcMain(win: BrowserWindow | null) {
    */
   handle(IpcChannels.DownloadAudioToDisk, (e, params) => {
     return downloadAudioToDisk(win, params)
+  })
+
+  // 自定义下载目录（设置页「下载目录」；仅桌面端，web 端下载走浏览器保存对话框）
+  handle(IpcChannels.GetDownloadsDirectory, () => getDownloadsDir())
+
+  handle(IpcChannels.SelectDownloadsDirectory, async () => {
+    if (!win) return null
+    const result = await dialog.showOpenDialog(win, {
+      defaultPath: getDownloadsDir(),
+      properties: ['openDirectory', 'createDirectory'],
+    })
+    const picked = result.filePaths[0]
+    if (result.canceled || !picked) return null
+    setDownloadsDir(picked)
+    return getDownloadsDir()
+  })
+
+  handle(IpcChannels.ResetDownloadsDirectory, () => {
+    setDownloadsDir(null)
   })
 
   handle(IpcChannels.CancelAudioDownload, (e, { id }) => {

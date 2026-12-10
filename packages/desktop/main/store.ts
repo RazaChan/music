@@ -16,6 +16,8 @@ export interface TypedElectronStore {
     x?: number
     y?: number
   }
+  /** 自定义下载目录（null = 默认 userData/downloads）；仅接受绝对路径 */
+  downloadsDir: string | null
   // settings: State['settings']
 }
 
@@ -29,6 +31,7 @@ const store = new Store<TypedElectronStore>({
       width: 300,
       height: 600,
     },
+    downloadsDir: null,
     // settings: initialState.settings,
   },
 })

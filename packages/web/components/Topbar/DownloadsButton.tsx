@@ -7,7 +7,8 @@
 import { useSnapshot } from 'valtio'
 import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { useClickAway } from 'react-use'
 import { cx } from '@emotion/css'
 import Icon from '@/web/components/Icon'
 import {
@@ -107,11 +108,14 @@ const DownloadsButton = () => {
   const { tasks } = useSnapshot(downloads)
   const { items: downloadedItems } = useSnapshot(downloaded)
   const [open, setOpen] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
+  // 点击面板外任意位置收起（与 BasicContextMenu 同款 useClickAway 模式）
+  useClickAway(containerRef, () => setOpen(false))
   const activeCount = tasks.filter(task => task.status === 'downloading').length
   const hasFinished = tasks.some(task => task.status !== 'downloading')
 
   return (
-    <div className='relative'>
+    <div className='relative' ref={containerRef}>
       <button
         data-testid='downloads-button'
         onClick={() => setOpen(v => !v)}
@@ -136,7 +140,7 @@ const DownloadsButton = () => {
             transition={{ duration: 0.2, ease }}
             className={cx(
               'absolute right-0 top-14 z-40 w-96 rounded-20 p-3 shadow-2xl',
-              'bg-white/90 backdrop-blur-xl dark:bg-neutral-900/90'
+              'bg-white/90 backdrop-blur-xl dark:bg-black/90'
             )}
           >
             <div className='mb-2 flex items-center justify-between px-3 pt-1'>
