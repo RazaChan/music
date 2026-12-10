@@ -236,3 +236,68 @@ describe('playTrack / _playTrack 的状态归宿', () => {
     expect(p.state).toBe(State.Ready)
   })
 })
+
+describe('真实 Howler 双请求/异步竞态回归（候选包 S4 抓到）', () => {
+  it('同一 Howl 的 onloaderror + onplayerror 重复触发只算一次失败，不跳过首次重试', async () => {
+    const p = makePlayer([11, 22], 0)
+    await playAudio(p)
+    const first = lastHowl()
+
+    // new Howl() 与 crossOrigin 后的 node.load() 会让同一实例触发多次错误
+    first.options.onloaderror()
+    first.options.onloaderror()
+    first.options.onplayerror()
+
+    await vi.waitFor(() => expect(mocks.howlInstances.length).toBe(2))
+    expect(p.trackIndex).toBe(0)
+    expect(internals(p)._consecutiveFailures).toBe(0)
+    expect(mocks.fetchAudioSource).toHaveBeenCalledTimes(2)
+  })
+
+  it('达到失败上限的 Howl 重复报错：暂停后不再推进或重新出声', async () => {
+    const p = makePlayer([11, 22], 0)
+    await playAudio(p) // Howl#1 (11)
+    fireError()
+    await vi.waitFor(() => expect(mocks.howlInstances.length).toBe(2)) // retry 11
+    fireError()
+    await vi.waitFor(() => expect(mocks.howlInstances.length).toBe(3)) // advance 22
+    fireError()
+    await vi.waitFor(() => expect(mocks.howlInstances.length).toBe(4)) // retry 22
+    fireError() // 22 第二次失败 → 达到上限 2
+
+    expect(p.state).toBe(State.Paused)
+    expect(mocks.toast).toHaveBeenCalledWith('多首歌曲无法播放，已停止播放')
+    const countAtCap = mocks.howlInstances.length
+
+    // 同一 Howl 的其余错误事件（node.load 第二请求 / play rejection）不得再次推进
+    lastHowl().options.onloaderror()
+    lastHowl().options.onplayerror()
+    await new Promise(r => setTimeout(r, 20))
+
+    expect(p.state).toBe(State.Paused)
+    expect(p.trackIndex).toBe(1)
+    expect(mocks.howlInstances.length).toBe(countAtCap)
+  })
+
+  it('_playTrack 慢元数据返回时曲目已切走：不覆盖当前曲目也不拉取旧音源', async () => {
+    let resolveSlow!: (v: { songs: Array<{ id: number; name: string; ar: never[]; al: object }> }) => void
+    mocks.fetchTracks.mockImplementation(({ ids }: { ids: number[] }) => {
+      if (ids[0] === 11) {
+        return new Promise(r => {
+          resolveSlow = r
+        })
+      }
+      return Promise.resolve({ songs: ids.map(id => ({ id, name: `t${id}`, ar: [], al: {} })) })
+    })
+    const p = makePlayer([11, 22], 0)
+    p.playTrack(11)
+    await p.playTrack(22)
+    await vi.waitFor(() => expect(p.track?.id).toBe(22))
+
+    resolveSlow({ songs: [{ id: 11, name: 'slow-11', ar: [], al: {} }] })
+    await new Promise(r => setTimeout(r, 20))
+
+    expect(p.track?.id).toBe(22)
+    expect(mocks.fetchAudioSource).not.toHaveBeenCalledWith(expect.objectContaining({ id: 11 }))
+  })
+})
