@@ -21,8 +21,7 @@ export async function fetchLongTracks(params:FetchTracksParams) {
   const totalIds = params.ids
   for (let i = 0; i < len; i++) {
     const req = new Promise<FetchTracksResponse>((resolve, reject) => {
-      params.ids = totalIds.slice(offset, offset + 500)
-      resolve(fetchTracks(params))
+      resolve(fetchTracks({ ...params, ids: totalIds.slice(offset, offset + 500) }))
     })
     promiseArr.push(req)
     offset += 500
@@ -56,7 +55,7 @@ export async function fetchLongTracks(params:FetchTracksParams) {
 }
 
 export default function useTracks(params: FetchTracksParams) {
-  return useQuery({
+  return useQuery<FetchTracksResponse>({
     queryKey: [TrackApiNames.FetchTracks, params],
     queryFn: async () => {
       // fetch from cache as initial data

@@ -1,9 +1,9 @@
-import { BrowserWindow, ipcMain, app, shell, BrowserWindowConstructorOptions, App } from 'electron'
+import { BrowserWindow, ipcMain, app, shell, dialog, BrowserWindowConstructorOptions, App } from 'electron'
 import { join } from 'path'
 import store from './store'
 import { IpcChannels, IpcChannelsParams } from '@/shared/IpcChannels'
 import cache from './cache'
-import { cancelAudioDownload, downloadAudioToDisk, getDownloadsDir } from './downloader'
+import { cancelAudioDownload, downloadAudioToDisk, getDownloadsDir, setDownloadsDir } from './downloader'
 import log from './log'
 import Store from 'electron-store'
 import { TypedElectronStore } from './store'
@@ -329,6 +329,29 @@ function initOtherIpcMain(win: BrowserWindow | null) {
     return downloadAudioToDisk(win, params)
   })
 
+  // 自定义下载目录（设置页「下载目录」；仅桌面端，web 端下载走浏览器保存对话框）
+  handle(IpcChannels.GetDownloadsDirectory, () => getDownloadsDir())
+
+  handle(IpcChannels.SelectDownloadsDirectory, async () => {
+    if (!win) return null
+    const result = await dialog.showOpenDialog(win, {
+      defaultPath: getDownloadsDir(),
+      properties: ['openDirectory', 'createDirectory'],
+    })
+    const picked = result.filePaths[0]
+    if (result.canceled || !picked) return null
+
+    // Some directories are selectable but not writable; don't persist them.
+    const probe = await fs.promises.mkdtemp(path.join(picked, '.r3playx-'))
+    await fs.promises.rmdir(probe)
+    setDownloadsDir(picked)
+    return getDownloadsDir()
+  })
+
+  handle(IpcChannels.ResetDownloadsDirectory, () => {
+    setDownloadsDir(null)
+  })
+
   handle(IpcChannels.CancelAudioDownload, (e, { id }) => {
     cancelAudioDownload(id)
   })
@@ -340,7 +363,8 @@ function initOtherIpcMain(win: BrowserWindow | null) {
   handle(IpcChannels.OpenDownloadsFolder, async () => {
     const dir = getDownloadsDir()
     await fs.promises.mkdir(dir, { recursive: true })
-    await shell.openPath(dir)
+    const error = await shell.openPath(dir)
+    if (error) throw new Error(error)
   })
 
   /**

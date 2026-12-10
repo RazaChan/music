@@ -790,8 +790,8 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 
 ### 探明但未做（记录）
 
-- **歌单内排序**：上游 `song_order_update` 模块存在（POST /song/order/update），但排序需要拖拽 UI，而曲目列表是虚拟化的（Virtuoso + drag-drop 复杂度高）——留待有明确需求时单独批次
-- 批量添加/移除：依赖多选基础设施，同上
+- **歌单内排序**：本批未做，后续见 §43。
+- 批量添加/移除：本批未做，后续见 §41。
 
 ### 验证
 
@@ -939,3 +939,46 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 - **S17 首败的根因是选择器**：`#main` 第一个 img 是页头封面不是曲目行——曲目行封面是 `h-14`，冒烟选择器要精确
 - dev 启动在本机的稳定配方：**fnm multishell 的 Node 24 + POSIX PATH 前置（bash 侧）+ `IS_ELECTRON=yes` + `--filter=web --filter=desktop`**（server 包的 better-sqlite3 绑定是 Node24 ABI，且冒烟不需要 35530）；绕过根 `pnpm dev` 的 cross-env-shell 可避免 fnm 环境坑
 - 套件尾部轮换性 flake 依旧（S8/S16/S1 __v 轮流出），每项均多次独立通过
+## 42. 方向 C/D（2026-12-10）—— 下载面板修复 + 下载目录自定义
+
+### 主题不跟随的根因（新红线知识，别再踩）
+
+`dark:bg-neutral-900` 这类工具类在本仓是**静默无效**的：v4 移植时 `@theme` 刻意重置了色板命名空间（`global.css` 第 139–148 行，`--color-neutral-*: initial` 后只重定义 100–800；`gray` 同理是全近黑的刻意选择，见 §18）。用被移除的色阶**不会报错、不会编译失败，只是没有任何 CSS 生成**——审查时无法用肉眼从 JSX 分辨。
+
+本次抓到的两处实例（已全部修复）：
+
+| 位置 | 原写法 | 后果 | 修复 |
+|---|---|---|---|
+| `DownloadsButton.tsx` 面板 | `dark:bg-neutral-900/90` | 暗色主题面板仍白底（用户实报） | `dark:bg-black/90`（MenuPanel/Dropdown 同款） |
+| `OfflineBanner.tsx` 文案 | `dark:text-neutral-900` | 暗色下白字白底胶囊，提示文字不可见 | `dark:text-neutral-800` |
+
+排查方法（本次实测有效）：浏览器里 `document.styleSheets` 全文搜不到该工具类的选择器 → 查 `@theme` 色板定义。**改任何颜色类前，先确认色阶在 `global.css` 的 `@theme` 里存在。** 冒烟新增 S18（暗/浅色 computed background 断言）防回归。
+
+### 下载面板点击外部不收起
+
+面板此前没有任何 dismiss 处理。接入 `useClickAway`（react-use，与 BasicContextMenu 同款）。
+**注意**：该 hook 默认监听 `mousedown`/`touchstart` 而非 `click`——自动化脚本里派发 `click` 事件测不出真假。
+
+### 下载目录自定义（方向 C 遗留池清账；此前从未开工，非"做到一半"）
+
+- **IPC**（三处契约同步）：`GetDownloadsDirectory` → 生效路径；`SelectDownloadsDirectory` → 系统目录对话框（`openDirectory`+`createDirectory`），取消返回 null；`ResetDownloadsDirectory` → 恢复默认
+- **主进程**：`store.downloadsDir`（electron-store，null=默认）；`getDownloadsDir()` 改经纯函数 `resolveDownloadsDir` 校验——**仅绝对路径生效**，任何可疑输入回落 `userData/downloads`（与 `resolveDownloadPath` 同款的"校验先于使用"红线，pathImpl 注入可测，5 个新用例覆盖 posix/win32 双实现）
+- **渲染端**：设置 → 通用 → 下载新增「下载目录」行（仅 Electron 显示，web 端下载走浏览器保存对话框无此概念）；「更改」选目录 /「恢复默认」，toast 确认。`OpenDownloadsFolder` 与所有新下载自动走生效目录，无需逐处改
+- **i18n**：`settings.download-directory{-change,-reset,-updated}` 中英双份
+
+### 验证
+
+- 单测：web **136** 全绿不回归；desktop **36** 全绿（+5 resolveDownloadsDir）；三端 `test:types` 0 error；lint 改动文件零新增（16 个既存错误均属 HEAD 基线）
+- CDP 实机：暗色 `oklab(0 0 0 / 0.9)` / 浅色 `oklab(1 .../ 0.9)`，mousedown 面板外 → 面板卸载
+- 冒烟 **66 项**（新增 S18 三项）；三轮跑分 61 → 65 →（S16-S18 全过）；轮替失败的 S7/S16/S17 均为 §19/§35 记录在案的渲染器事件投递退化，各自独立复跑通过
+- **Windows Electron 真机**：验证设置项、系统对话框选择与取消、重启后路径持久化、打开目录和恢复默认。实际下载两次同一首歌，确认新文件加编号、原文件不变；恢复默认后可从历史定位到原目录。合并时保留 `downloadsDir` 和现有 IPC 契约，并补上可写检查及独占写入。
+- **对齐后回归**：Web 140 项、Electron 38 项、Server 12 项测试与三端类型检查通过；再次在 Windows Electron 验证选目录、恢复默认、暗色下载面板及点外收起。
+- **待复查**：对齐后的某次开发版冷启动中下载历史为空，但两份验收文件仍在原目录。之前的普通重启已验证可从历史定位；尚未确认此现象的稳定复现条件。
+
+## 43. 方向 C（2026-12-10）—— 歌单内排序
+
+- 自建歌单通过行手柄拖拽排序，支持虚拟列表边缘自动滚动；键盘聚焦手柄后可用 ↑/↓ 移动。多选模式不显示排序手柄。
+- 以歌单完整的 `trackIds` 排序，未加载到歌曲详情的 ID 也会保留。Web 与 Electron 使用 POST 请求体提交完整顺序，避开长歌单的 URL 长度限制。
+- 放手后立即显示新顺序；保存失败恢复原顺序并提示，成功后重新同步歌单详情。
+- 自动验证：Web 140 项、Server 12 项测试通过。用模拟上游验证 800 首曲目的跨屏拖动、刷新后顺序、失败回退、触屏拖动和权限门控。组件回归覆盖无排序权限时 Virtuoso 仍正常渲染、方向键排序及多选时隐藏手柄。
+- Windows Electron 真机：真实网易云账号在独立测试歌单中将第一首拖到末尾；完整刷新后仍显示新顺序，桌面本地 API 再次向网易云读取歌单详情也返回相同顺序。未改动已有歌单。

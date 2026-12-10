@@ -1,10 +1,11 @@
 /**
  * R3PLAYX CDP 冒烟套件 —— 零 npm 依赖（Node 22+ 内置 WebSocket + 系统 Edge/Chrome）
  *
- * 覆盖 14 个场景 / 55 项断言：播放器状态恢复、损坏存储启动、移动队列、
+ * 覆盖 18 个场景 / 66 项断言：播放器状态恢复、损坏存储启动、移动队列、
  * 未登录引导、音质选择器、下载面板、响应式断点、移动导航与主题、
  * 可访问性（slider/switch/dialog）、搜索建议与历史、Discover 控件、
- * 歌单权限门、继续收听、桌面歌词。
+ * 歌单权限门、继续收听、桌面歌词、MV 搜索、离线感知、多选批量、
+ * 下载面板主题与点击外部收起。
  *
  * 前置条件：
  *   1. dev 环境运行中（42710 可访问）：env -u ELECTRON_RUN_AS_NODE pnpm dev
@@ -902,7 +903,70 @@ await sleep(600)
 const s17e = await evaluate(`!document.querySelector('[data-testid="selection-bar"]')`)
 check('S17 退出多选后操作条消失', s17e)
 
+// =================================================================================
+// 场景 18：下载面板主题跟随 + 点击外部收起
+// （回归：dark:bg-neutral-900 在 v4 主题里不存在，曾静默退回白底；
+//   useClickAway 监听的是 mousedown/touchstart 而非 click）
+// =================================================================================
+console.log(String.fromCharCode(10) + '[scenario 18] downloads panel theme & dismiss')
+await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+// 静态页种子 dark 主题（避免应用页 beforeunload flush 覆盖种子）
+{
+  let loaded = waitEvent('Page.loadEventFired')
+  await send('Page.navigate', { url: 'http://127.0.0.1:42710/favicon.svg' })
+  await loaded
+  await evaluate(`localStorage.setItem('settings', JSON.stringify({ theme: 'dark', language: 'zh-CN' }))`)
+}
+{
+  const loaded = waitEvent('Page.loadEventFired')
+  await send('Page.navigate', { url: 'http://127.0.0.1:42710/?s18#/' })
+  await loaded
+  await sleep(3000)
+}
+const luminance = (bg) => {
+  const nums = bg.split(/[^0-9.]+/).filter(Boolean).map(Number)
+  const v = nums[0] ?? (bg.startsWith('oklab') ? 1 : 255)
+  return bg.startsWith('oklab') ? v : v / 255
+}
+const s18a = await evaluate(`(() => {
+  document.querySelector('[data-testid="downloads-button"]')?.click()
+  return document.body.className
+})()`)
+await sleep(700)
+const s18b = await evaluate(`(() => {
+  const p = document.querySelector('[data-testid="downloads-panel"]')
+  if (!p) return { open: false }
+  const bg = getComputedStyle(p).backgroundColor
+  return { open: true, bg, dark: (${luminance.toString()})(bg) < 0.5 }
+})()`)
+check('S18 暗色主题面板背景为深色', s18a === 'dark' && s18b.open && s18b.dark, { body: s18a, ...s18b })
+
+// useClickAway 默认监听 mousedown/touchstart（react-use），不是 click
+await evaluate(`document.elementFromPoint(640, 500)?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`)
+await sleep(600)
+const s18c = await evaluate(`!document.querySelector('[data-testid="downloads-panel"]')`)
+check('S18 点击面板外收起', s18c)
+
+// 浅色主题下背景应为浅色（跟随切换后的主题）
+await evaluate(`(() => {
+  localStorage.setItem('settings', JSON.stringify({ theme: 'light', language: 'zh-CN' }))
+  document.body.className = 'light'
+  document.querySelector('[data-testid="downloads-button"]')?.click()
+})()`)
+await sleep(700)
+const s18d = await evaluate(`(() => {
+  const p = document.querySelector('[data-testid="downloads-panel"]')
+  if (!p) return { open: false }
+  const bg = getComputedStyle(p).backgroundColor
+  return { open: true, bg, light: (${luminance.toString()})(bg) > 0.5 }
+})()`)
+check('S18 浅色主题面板背景为浅色', s18d.open && s18d.light, s18d)
+await evaluate(`document.querySelector('[data-testid="downloads-button"]')?.click()`)
+await sleep(600)
+
 await send('Emulation.clearDeviceMetricsOverride')
+
+// --- summary -------------------------------------------------------------------
 
 // --- summary -------------------------------------------------------------------
 const failed = results.filter((r) => !r.pass)

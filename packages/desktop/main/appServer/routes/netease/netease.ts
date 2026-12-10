@@ -65,7 +65,10 @@ const setSearchCache = (
 async function netease(fastify: FastifyInstance) {
   const getHandler = (name: string, neteaseApi: (params: any) => any) => {
     return async (
-      req: FastifyRequest<{ Querystring: { [key: string]: string } }>,
+      req: FastifyRequest<{
+        Querystring: Record<string, string>
+        Body: { pid?: number; ids?: string } | undefined
+      }>,
       reply: FastifyReply
     ) => {
       const searchable = req.method === 'GET' && isSearchRoute(name)
@@ -90,8 +93,11 @@ async function netease(fastify: FastifyInstance) {
 
       // Request netease api
       try {
+        // Keep the full order in the POST body so large playlists don't exceed URL limits.
+        const order = name === 'song/order/update' && req.method === 'POST' ? req.body : undefined
         const result = await neteaseApi({
           ...req.query,
+          ...(order && { pid: order.pid, ids: order.ids }),
           cookie: cookies,
         })
 

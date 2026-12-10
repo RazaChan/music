@@ -83,11 +83,21 @@ export function Input({
   )
 }
 
-export function Button({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
+export function Button({
+  children,
+  onClick,
+  disabled,
+}: {
+  children: React.ReactNode
+  onClick: () => void
+  disabled?: boolean
+}) {
   return (
     <button
+      type='button'
       onClick={onClick}
-      className='rounded-md bg-black/10 py-1 px-3 font-medium text-neutral-400 transition-colors duration-300 hover:bg-neutral-500 hover:text-neutral-300 dark:bg-neutral-800 dark:hover:bg-neutral-300'
+      disabled={disabled}
+      className='rounded-md bg-black/10 py-1 px-3 font-medium text-neutral-400 transition-colors duration-300 enabled:hover:bg-neutral-500 enabled:hover:text-neutral-300 disabled:opacity-50 dark:bg-neutral-800 dark:enabled:hover:bg-neutral-300'
     >
       {children}
     </button>

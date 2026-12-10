@@ -19,6 +19,7 @@ const Track = memo(({
     handleClick,
     selectable,
     selected,
+    reorderHandle,
   }: {
     track?: Track
     index: number
@@ -28,6 +29,7 @@ const Track = memo(({
     /** 多选模式：渲染勾选框（点击由列表层拦截为切换选中） */
     selectable?: boolean
     selected?: boolean
+    reorderHandle?: React.ReactNode
   }) => {
     const { showDownloadActions } = useSnapshot(settings)
     return (
@@ -46,6 +48,7 @@ const Track = memo(({
       >
         {/* Right part */}
         <div className='flex items-center'>
+          {reorderHandle}
           {/* 多选勾选框 */}
           {selectable && (
             <input

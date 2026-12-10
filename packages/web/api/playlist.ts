@@ -46,14 +46,22 @@ export function fetchTopPlaylist(
 
 // 歌单详情
 export function fetchPlaylist(params: FetchPlaylistParams): Promise<FetchPlaylistResponse> {
-  if (!params.s) params.s = 0 // 网易云默认返回8个收藏者，这里设置为0，减少返回的JSON体积
   return request({
     url: '/playlist/detail',
     method: 'get',
     params: {
       ...params,
+      s: params.s ?? 0,
       timestamp: new Date().getTime(),
     },
+  })
+}
+
+export function updatePlaylistTrackOrder(pid: number, ids: number[]): Promise<{ code: number }> {
+  return request({
+    url: '/song/order/update',
+    method: 'post',
+    data: { pid, ids: JSON.stringify(ids) },
   })
 }
 

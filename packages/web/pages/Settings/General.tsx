@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import { IpcChannels } from '@/shared/IpcChannels'
 import { BlockTitle, Button, OptionText, Select, Option, Switch } from './Controls'
+import DownloadDirectorySetting from './DownloadDirectorySetting'
 
 function General() {
   return (
@@ -107,6 +108,7 @@ function Download() {
           onChange={v => (settings.showDownloadActions = v)}
         />
       </Option>
+      {window.ipcRenderer && <DownloadDirectorySetting />}
     </div>
   )
 }

@@ -43,6 +43,9 @@ export const enum IpcChannels {
   AudioDownloadProgress = 'AudioDownloadProgress',
   ShowItemInFolder = 'ShowItemInFolder',
   OpenDownloadsFolder = 'OpenDownloadsFolder',
+  GetDownloadsDirectory = 'GetDownloadsDirectory',
+  SelectDownloadsDirectory = 'SelectDownloadsDirectory',
+  ResetDownloadsDirectory = 'ResetDownloadsDirectory',
   ResetWindowSize = 'ResetWindowSize',
   GetAlbumFromAppleMusic = 'GetAlbumFromAppleMusic',
   GetArtistFromAppleMusic = 'GetArtistFromAppleMusic',
@@ -132,6 +135,9 @@ export interface IpcChannelsParams {
     path: string
   }
   [IpcChannels.OpenDownloadsFolder]: void
+  [IpcChannels.GetDownloadsDirectory]: void
+  [IpcChannels.SelectDownloadsDirectory]: void
+  [IpcChannels.ResetDownloadsDirectory]: void
   [IpcChannels.ResetWindowSize]: void
   [IpcChannels.GetAlbumFromAppleMusic]: {
     id: number
@@ -205,6 +211,9 @@ export interface IpcChannelsReturns {
   }
   [IpcChannels.ShowItemInFolder]: void
   [IpcChannels.OpenDownloadsFolder]: void
+  [IpcChannels.GetDownloadsDirectory]: string
+  [IpcChannels.SelectDownloadsDirectory]: string | null
+  [IpcChannels.ResetDownloadsDirectory]: void
   [IpcChannels.ResetWindowSize]: void
   [IpcChannels.GetAlbumFromAppleMusic]: AppleMusicAlbum | undefined
   [IpcChannels.GetArtistFromAppleMusic]: AppleMusicArtist | undefined
