@@ -340,6 +340,10 @@ function initOtherIpcMain(win: BrowserWindow | null) {
     })
     const picked = result.filePaths[0]
     if (result.canceled || !picked) return null
+
+    // Some directories are selectable but not writable; don't persist them.
+    const probe = await fs.promises.mkdtemp(path.join(picked, '.r3playx-'))
+    await fs.promises.rmdir(probe)
     setDownloadsDir(picked)
     return getDownloadsDir()
   })
@@ -359,7 +363,8 @@ function initOtherIpcMain(win: BrowserWindow | null) {
   handle(IpcChannels.OpenDownloadsFolder, async () => {
     const dir = getDownloadsDir()
     await fs.promises.mkdir(dir, { recursive: true })
-    await shell.openPath(dir)
+    const error = await shell.openPath(dir)
+    if (error) throw new Error(error)
   })
 
   /**

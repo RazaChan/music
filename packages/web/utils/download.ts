@@ -16,7 +16,7 @@ import {
  * 显式下载（与自动播放缓存是两套产品模型）。
  *
  *  - 文件名用真实编码扩展名（响应的 type 字段），不再一律 .mp3
- *  - 桌面端：主进程流式下载到 userData/downloads，进度经 IPC 推送，
+ *  - 桌面端：主进程流式写入当前下载目录，进度经 IPC 推送，
  *    完成后可"打开所在文件夹"
  *  - Web 端：fetch 流式读取（进度可见）→ blob → 浏览器接管保存
  *  - 任务状态在 states/downloads.ts，面板可取消/重试
@@ -177,8 +177,12 @@ export function showDownloadInFolder(path: string) {
   window.ipcRenderer?.invoke(IpcChannels.ShowItemInFolder, { path })
 }
 
-export function openDownloadsFolder() {
-  window.ipcRenderer?.invoke(IpcChannels.OpenDownloadsFolder)
+export async function openDownloadsFolder() {
+  try {
+    await window.ipcRenderer?.invoke(IpcChannels.OpenDownloadsFolder)
+  } catch {
+    toast.error(i18n.t('downloads.open-folder-failed'))
+  }
 }
 
 /** 当前生效的下载目录（桌面端；web 端返回空串） */

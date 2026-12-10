@@ -26,6 +26,7 @@ import {
   openDownloadsFolder,
 } from '@/web/utils/download'
 import { ease } from '@/web/utils/const'
+import { topbarActionButtonClass } from './actionButtonStyle'
 
 const formatBytes = (bytes: number) => {
   if (!bytes || bytes <= 0) return ''
@@ -115,11 +116,13 @@ const DownloadsButton = () => {
   const hasFinished = tasks.some(task => task.status !== 'downloading')
 
   return (
-    <div className='relative' ref={containerRef}>
+    <div className='app-region-no-drag relative' ref={containerRef}>
       <button
+        type='button'
         data-testid='downloads-button'
+        aria-expanded={open}
         onClick={() => setOpen(v => !v)}
-        className='relative flex h-12 w-12 items-center justify-center rounded-full transition-colors duration-300 hover:bg-black/10 dark:hover:bg-white/10'
+        className={cx('relative', topbarActionButtonClass)}
         title={t`downloads.title`}
       >
         <Icon name='download' className='h-5 w-5' />
@@ -198,7 +201,7 @@ const DownloadsButton = () => {
                           <div className='min-w-0 grow'>
                             <div className='line-clamp-1 text-14 font-bold'>{item.title}</div>
                             <div className='mt-0.5 line-clamp-1 text-12 font-medium text-black/40 dark:text-white/40'>
-                              {item.filename}
+                              {item.savedPath.split(/[\\/]/).at(-1) || item.filename}
                             </div>
                           </div>
                           <div className='flex shrink-0 items-center gap-1'>

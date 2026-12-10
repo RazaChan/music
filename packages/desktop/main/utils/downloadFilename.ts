@@ -32,7 +32,8 @@ export function resolveDownloadPath(
 ): string | null {
   const candidate = pathImpl.resolve(downloadsDir, filename)
   const root = pathImpl.resolve(downloadsDir)
-  if (candidate === root || candidate.startsWith(root + pathImpl.sep)) return candidate
+  const prefix = root.endsWith(pathImpl.sep) ? root : root + pathImpl.sep
+  if (candidate !== root && candidate.startsWith(prefix)) return candidate
   return null
 }
 

@@ -53,6 +53,12 @@ describe('resolveDownloadPath', () => {
     expect(resolveDownloadPath(dir, '../evil.mp3', path)).toBeNull()
     expect(resolveDownloadPath(dir, 'sub/../../evil.mp3', path)).toBeNull()
   })
+
+  it('允许在磁盘根目录内保存，但拒绝以目录本身作目标', () => {
+    expect(resolveDownloadPath('/', 'a.mp3', path.posix)).toBe('/a.mp3')
+    expect(resolveDownloadPath('E:\\', 'a.mp3', path.win32)).toBe('E:\\a.mp3')
+    expect(resolveDownloadPath(dir, '.', path.posix)).toBeNull()
+  })
 })
 
 describe('resolveDownloadsDir（自定义下载目录校验）', () => {
