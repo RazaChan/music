@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+> 最后校准：2026-12-10，以 `packages/*/package.json` 为准。已知债与禁区见 `docs/ai/backlog.md`。
+
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Project Overview
@@ -7,16 +9,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 R3PLAYX is a third-party NetEase Cloud Music player built with React + Electron. It's a cross-platform desktop application that also has a web version. The project uses a monorepo architecture with Turborepo for build orchestration.
 
 **Key Technologies:**
-- **Desktop:** Electron 28, React 18, Fastify (local server), better-sqlite3
-- **Web:** React 18, Vite 4, Tailwind CSS, Framer Motion
-- **Server:** Fastify 4, Prisma, SQLite
+- **Desktop:** Electron 43, React 19, Fastify 5 (local server), better-sqlite3
+- **Web:** React 19, Vite 7, Tailwind CSS v4 (CSS-first, via @tailwindcss/vite), Framer Motion
+- **Server:** Fastify 5, Prisma 6, SQLite
 - **Build:** Turborepo, PNPM workspaces
 
 ## Development Setup
 
 ### Prerequisites
-- Node.js >= 16.0.0 (v18.12.1 recommended)
-- PNPM package manager (v8.6.12)
+- Node.js >= 22.12 (engines 强制)
+- PNPM package manager (v8.6.12，见根 `package.json` 的 `packageManager`)
 
 ### Initial Setup
 ```bash
@@ -217,9 +219,11 @@ The project uses Turborepo for efficient builds:
 4. **Outputs:** Build artifacts in `dist/` directories
 
 **Build Order:**
-1. `shared` package (no dependencies)
-2. `server` and `web` (depend on `shared`)
+1. `shared` — 无 `package.json`、无构建步骤，经路径别名 `@/shared` 直接被引用
+2. `server` and `web`
 3. `desktop` (depends on `shared`, `server`, `web`)
+
+> turbo 的 `dependsOn: ["^build"]` 只覆盖有构建脚本的 workspace 包；shared 不参与。
 
 ## Working with Code
 
@@ -300,7 +304,7 @@ i18next configuration in `packages/web/i18n/`. Translation files follow the stan
 
 ## Important Notes
 
-- The project is in **Beta** stage (v2.7.6)
+- The project is in **Beta** stage (v2.8.0)
 - API source code from [Binaryify/NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi) (enhanced version)
 - Uses @unblockneteasemusic/server to bypass NetEase geo-restrictions
 - Licensed under AGPL - derivative works must mention this project
