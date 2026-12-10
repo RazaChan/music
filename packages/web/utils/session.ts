@@ -24,25 +24,33 @@ export const teardownLocalSession = async (): Promise<void> => {
 
   removeAllCookies()
 
+  // 先清桌面端 SQLite 账号缓存：reset 会触发活跃查询立即重取，
+  // 若后清磁盘，重取途中的 GetApiCache 会读到登出前的旧账号
+  await window.ipcRenderer?.invoke(IpcChannels.Logout)
+
   // 清缓存不能用 clear()/cancelQueries()：它们会 cancel 进行中的查询，
   // retryer promise 以 CancelledError 拒绝且无人接管，成为未处理的
-  // rejection（冒烟实测抓到）。改为结算感知移除：
-  //  - 已结算的查询直接移除（其 retryer 已完成，destroy 不再触发 cancel）
-  //  - 进行中的查询等结算后再移除（其结果最多短暂可见，随后即从缓存消失）
+  // rejection（冒烟实测抓到）。也不能用 cache.remove()：它不通知已挂载的
+  // QueryObserver，组件会一直显示已销毁查询的旧数据（候选包 301 实测抓到）。
+  // 改用 reset()（回到 initialState 并通知 observer 重渲染/重取）：
+  //  - 已结算的查询直接 reset（retryer 已完成，不会触发 reject）
+  //  - 进行中的查询等结算后再 reset
   const cache = reactQueryClient.getQueryCache()
   cache.getAll().forEach(query => {
     if (query.state.fetchStatus === 'fetching') {
       const unsubscribe = cache.subscribe(event => {
         if (event.query === query && query.state.fetchStatus !== 'fetching') {
           unsubscribe()
-          // 通知回调里不做变更，推迟一拍再移除
-          setTimeout(() => cache.remove(query), 0)
+          // 通知回调里不做变更，推迟一拍再重置
+          setTimeout(() => {
+            query.reset()
+            if (!query.isActive()) cache.remove(query)
+          }, 0)
         }
       })
     } else {
-      cache.remove(query)
+      query.reset()
+      if (!query.isActive()) cache.remove(query)
     }
   })
-
-  await window.ipcRenderer?.invoke(IpcChannels.Logout)
 }

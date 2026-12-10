@@ -55,8 +55,6 @@ const useApplyKeyboardShortcuts = () => {
       if (matched) {
         event.preventDefault()
 
-        console.log('matched', matched)
-
         switch (matched[0]) {
           case 'playPause':
             player.playOrPause()
@@ -90,9 +88,14 @@ const useApplyKeyboardShortcuts = () => {
         return
       }
 
-      // 所有输入框都禁用快捷键
-
-      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') {
+      // 输入框与交互控件自身的键盘操作优先（按钮/开关 Space、下拉框与滑块方向键等），
+      // 避免全局快捷键 preventDefault 导致控件无法键盘操作
+      if (
+        target.isContentEditable ||
+        target.closest(
+          'input, textarea, select, button, [role="switch"], [role="slider"], [role="tab"], [role="dialog"]'
+        )
+      ) {
         return
       }
 

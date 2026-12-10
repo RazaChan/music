@@ -27,7 +27,7 @@ export default function useUserLikedTracksIDs() {
             },
           })
           .then(cache => {
-            if (cache) reactQueryClient.setQueryData(key, cache)
+            if (cache && !reactQueryClient.getQueryData(key)) reactQueryClient.setQueryData(key, cache)
           })
       }
 

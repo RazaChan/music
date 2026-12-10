@@ -1010,3 +1010,55 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 - **音量滑块点 0**：点在轨道内 1px 会得到 ~0.006 而非 0；点左边界外（`rect.left - 2`）触发钳制到 0。
 - **electron-builder 命令行**：harness 里 `pnpm exec` 报 fnm 环境错；直接 `spawnSync(node, [node_modules/electron-builder/out/cli/cli.js, 'build', '-c', '.electron-builder.config.js', ...], { cwd: 'packages/desktop' })`（`-c` 相对 projectDir；从根目录传 `--projectDir` 会触发 afterPack workspace root 校验）。
 
+## 46. 方向 A（2026-12-10）—— 交互一致性与响应式导航验收（PR #7 合并后）
+
+### 验收结果（基线 `f2ab90d`）
+- **清单 §2（4 项全过）**：候选包桌面端单击不播 / 双击播放 / 聚焦行 + CDP 可信 Enter 播放；主列表与右侧队列行右键统一菜单且 `defaultPrevented=true`。≤1023px 模拟视口下主列表与移动队列抽屉内均单击即播；抽屉把手打开、指示条点击关闭。
+- **清单 §5（5 项全过）**：900px 切移动壳层且播放器可达，900 ↔ 桌面免刷新即时切换；移动顶栏全页面覆盖、一级页无返回 / 二级页返回可回退；「跟随系统」在 `Emulation.setEmulatedMedia` 切换 `prefers-color-scheme` 时免刷新实时跟随，显式深色不受系统浅色影响。
+- **生产包冒烟**：对候选包 42710 直接跑 `scripts/smoke/smoke.mjs`，**53/53 非 dev 探针全部通过**（S3–S18，含 Discover 真实接口、MV 搜索、桌面歌词、多选、离线提示、下载面板主题）。
+
+### 两个环境事实（避免后续误判）
+1. **S1/S2 是 dev-only 探针**：`window.player` 只在 `import.meta.env.DEV` 挂载（`web/states/player.ts:70`）。对生产构建跑冒烟固定是 **53/66**（S1/S2 共 13 项报 `window.player` 不存在），不是回归；已在 `scripts/smoke/README.md` 写明。
+2. **桌面 Electron 永远进不了窄屏移动布局**：主窗口 `minWidth: 1260`（`desktop/main/index.ts:123`）> 1023px 断点。清单 §5 的窄屏缩放在桌面真机不可达，只能靠 Web 或 CDP `Emulation.setDeviceMetricsOverride` 验证；若未来希望桌面窄窗口也用移动布局，需要先调低 `minWidth`。
+
+### QA 脚本经验
+- 设置页默认分类是 `general`，测外观/播放器设置前需先点「外观 / Appearance」「播放 / Player」分类。
+- 切歌会重挂载 `PlayerMobile`，点 `mobile-queue-handle` 用「未开则再点」的幂等轮询，避免打在重挂载间隙。
+- 被遮挡窗口里 framer-motion 退出动画偶发停滞（§19），抽屉关闭断言失败时先看 `visibilityState` 与行内 `style.transform`，隔离复跑确认。
+
+## 47. 方向 A（2026-12-10）—— 会话自愈 / 搜索交互 / 可访问性验收 + 三处真实缺陷修复
+
+### 验收结果（Windows x64 候选包 `release/rc3`）
+- **清单 §3**：主动登出清理（真实账号）、301 自愈均通过；账号切换需第二个真实账号，保留待验。
+- **清单 §6（3 项全过）**：`prefers-reduced-motion` 下呼吸背景静止且过渡归零；Slider（方向键/Home）、Switch（Space）、Browse Tabs（ArrowRight + 焦点跟随）键盘走查通过；搜索弹窗 Escape 关闭后焦点还原到顶栏搜索框。
+- **清单 §9 剩余项**：搜索建议（类型标签、↑↓ 导航、Enter 单曲直接播放）、搜索历史（提交/点击直达/清空）、Discover 方向 + 换一批 + 整组播放（~100 首入队开播）全部通过。
+
+### 修复的三处真实缺陷
+1. **301 自愈从未接线成功（`web/utils/request.ts`）**：旧判断 `data?.code === 301 && data?.message === '未登录'` 与上游实际响应 `{ code: 301, msg: null }` / `{ code: 301, msg: '未登录' }` 不匹配（无 `message` 字段），导致 `teardownLocalSession` 从未触发。改为只认 `data?.code === 301`（同时覆盖 HTTP 200 + body 301）。新增 `test/utils/request.test.ts` 5 用例。
+2. **会话清理后活跃 `useQuery` 仍显示旧账号（`web/utils/session.ts` + 7 个用户 Hook）**：
+   - React Query v5 的 `cache.remove(query)` 只销毁 Query 并通知 QueryCache，**不通知挂载中的 QueryObserver**（组件测试 `SessionTeardown.test.tsx` 实测复现 `expected '1' not to be '1'`）。
+   - 修复：先 `await IpcChannels.Logout` 清空 SQLite `AccountData`，再对已结算查询调用 `query.reset()`（回到 initialState 并通知 observer 重渲染/重取），仅对 `!query.isActive()` 的查询追加 `cache.remove`；进行中查询仍等结算后处理，避开 §11 的 `CancelledError` 坑。
+   - 7 个用户 Hook 的 `GetApiCache` 异步回填统一加 `!reactQueryClient.getQueryData(key)` 守卫，防止慢磁盘读覆盖已返回的 `profile: null`。
+3. **全局快捷键劫持交互控件 + Proxy 日志崩溃（`web/hooks/useApplyKeyboardShortcuts.ts`）**：
+   - 焦点在 Switch/Button 上按 Space、在 Select 上按方向键时，全局快捷键抢先 `preventDefault`，控件无法键盘操作。
+   - 残留 `console.log('matched', matched)` 打印 Valtio `useSnapshot` Proxy，生产环境 `electron-log` 接管 console 后抛 `An object could not be cloned`。
+   - 修复：删除调试日志；跳过 `input/textarea/select/button/[role=switch]/[role=slider]/[role=tab]/[role=dialog]/contenteditable`。新增 `test/hooks/useApplyKeyboardShortcuts.test.tsx` 3 用例。
+
+### 测试与门禁
+- 新增 9 个用例（修复前均红），Web **152** / Desktop **38** / Server **12** 单测全绿；三端 `tsc` 0 error；lint 全部改动文件与 HEAD 对比零新增。
+
+### 重要发现（待产品决策，本批未改）
+- **Electron 生产包也会注册 Service Worker（根因已查明，待决策）**：`vite.config.ts` 在 `IS_ELECTRON=yes`（根 `pnpm build`/`dev` 注入）时启用 `VitePWA`，因代码未 import `virtual:pwa-register`，`injectRegister:'auto'` 自动向 `index.html` 注入 `/registerSW.js`。
+  - **为何以前没影响**：① `vite-plugin-pwa` 的 `devOptions.enabled` 默认 `false`，dev 与 `pnpm smoke` 全程无 SW；② 此前候选包验收全部使用全新空 profile，首次加载无 SW 接管，直连本地 Fastify；③ 单独跑 `pnpm build:web`（不带 `IS_ELECTRON=yes`）本就不生成 SW。
+  - **为何本轮爆发**：`session-rc.mjs` 首次复制了 15:34 运行过 `IS_ELECTRON=yes` 构建的 `account-20261210-153433` profile，其中已激活的 SW 预缓存了 `index.html` + `index-my6rJnZD.js` 并注册了 `NavigationRoute(createHandlerBoundToURL('index.html'))`，首次导航即返回旧包。且 `vite-plugin-pwa@1.3.0` 自动注入的 `registerSW.js` **只有 `register('/sw.js')`，没有 `controllerchange` 刷新逻辑**；若新构建不含 `sw.js`（404），浏览器更新检查失败会**无限期保留旧 SW**。
+  - **真实用户影响**：从带 SW 的旧版升级后，首次启动仍会渲染旧 SW 缓存的旧 UI，需二次重启才生效；若某次构建去掉 `IS_ELECTRON=yes`，旧 SW 会永久滞留。
+  - **已落地（2026-12-10，用户决策）**：`vite.config.ts` 中 `IS_ELECTRON=yes` 改为 `VitePWA({ selfDestroying: true, injectRegister: false, manifest: false })`——只产出自销毁 `sw.js`（`skipWaiting` → `unregister` → 重载窗口 → 清空全部 CacheStorage），不再注入 `registerSW.js` / `manifest.webmanifest`；Web 构建保留完整 PWA。
+  - **实测**：① Electron 构建仅含自销毁 `sw.js`，HTML 无 `registerSW` 引用；Web 构建正常产出 `registerSW.js`/`sw.js`/manifest；② 用未删 SW 的 15:34 旧 profile 启动新包，首次加载旧壳后 **4 秒内**导航软更新自动拉取自销毁 `sw.js`，完成注销与清缓存并重载，最终 `regs: 0, caches: [], controller: false`。
+
+### QA 脚本经验
+- My 页路由是 `/`（不是 `/my`）；`SearchModal` 常驻挂载会保留上次关键词与 `activeIndex`，换词提交前需等 300ms 防抖重置选中项。
+- 搜索页分类是普通 `<button>` 而非 `role=tab`；测 Tabs 方向键用 `/browse` 或 My 收藏区。
+- CDP `Input.dispatchKeyEvent` 的 Ctrl 修饰键用位掩码 `modifiers: 2`；原生按钮 Space 激活可用 `rawKeyDown`。
+- 真实「退出登录」会在网易服务端注销会话，保存的 QA 登录 profile 用后即失效，需重新扫码。
+- Windows 重打目录偶发 `EPERM rename`（杀软/索引器短暂占目录），换新输出目录（如 `release/rc3`）即可；仅改 web 时可用 `@electron/asar` extract → 替换 `web/` → pack 秒级热替换。
+

@@ -20,7 +20,7 @@ export default function useUser() {
             api: CacheAPIs.UserAccount,
           })
           .then(cache => {
-            if (cache) reactQueryClient.setQueryData(key, cache)
+            if (cache && !reactQueryClient.getQueryData(key)) reactQueryClient.setQueryData(key, cache)
           })
       }
 

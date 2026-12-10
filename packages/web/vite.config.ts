@@ -48,8 +48,17 @@ export default defineConfig({
     /**
      * @see https://vite-plugin-pwa.netlify.app/guide/generate.html
      */
+    // Electron 的页面与静态资源本就由本地 Fastify 从 app.asar 提供，SW 预缓存没有
+    // 离线收益，反而会在升级后让旧 SW 继续返回旧前端（backlog §47）。
+    // 桌面构建只产出一个自销毁 sw.js（注销注册、清空 CacheStorage、重载窗口），
+    // 不注入 registerSW.js / manifest；Web 构建保留完整 PWA。
     IS_ELECTRON
       ? VitePWA({
+          selfDestroying: true,
+          injectRegister: false,
+          manifest: false,
+        })
+      : VitePWA({
           registerType: 'autoUpdate',
           manifest: {
             name: appName,
@@ -75,8 +84,7 @@ export default defineConfig({
               },
             ],
           },
-        })
-      : undefined,
+        }),
 
     /**
      * @see https://github.com/vbenjs/vite-plugin-svg-icons
