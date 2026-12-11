@@ -434,7 +434,7 @@ export class Player {
       return
     }
     this.audioQuality = quality
-    this._playAudioViaHowler(audio, id, autoplay)
+    this._playAudioViaHowler(audio, id, quality, autoplay)
   }
 
   /**
@@ -469,7 +469,7 @@ export class Player {
     this.nextTrack(false, autoplay)
   }
 
-  private async _playAudioViaHowler(audio: string, id: number, autoplay: boolean = true) {
+  private _playAudioViaHowler(audio: string, id: number, quality: Player['audioQuality'], autoplay: boolean) {
     Howler.unload()
 
     const url = audio.includes('?') ? `${audio}&dash-id=${id}` : `${audio}?dash-id=${id}`
@@ -518,7 +518,8 @@ export class Player {
       this.play()
       this.state = State.Playing
     }
-    _howler.once('load', () => {
+    howler.once('load', () => {
+      if (_howler !== howler) return
       // 恢复期的进度在这里一次性应用（init 设置的 pendingSeek）
       if (this._pendingSeek !== null) {
         const resumeAt = this._pendingSeek
@@ -536,7 +537,10 @@ export class Player {
       // 成功加载即视为播放链路恢复，清零失败计数
       this._consecutiveFailures = 0
       this._retriedTrackID = null
-      this._cacheAudio((_howler as any)._src)
+      // 音质元数据必须跟本次播放的 URL 一起落盘，不能按可能已变化的设置重新取流。
+      if (window.ipcRenderer && !quality?.fromCache) {
+        void cacheAudio(id, url, quality?.br ?? undefined, quality?.level ?? undefined)
+      }
     })
 
     if (!this._progressInterval) {
@@ -552,18 +556,6 @@ export class Player {
     } else {
       this.nextTrack()
     }
-  }
-
-  private async _cacheAudio(audio: string) {
-    if (audio.includes(appName.toLowerCase()) || !window.ipcRenderer) return
-    const id = Number(new URL(audio).searchParams.get('dash-id'))
-    if (isNaN(id) || !id) return
-    // audio info —— 用与播放相同的音质档位请求，响应里的 br/level 才是这份文件的真实值
-    const response = await fetchAudioSourceWithReactQuery({ id, level: settings.audioQuality })
-    // 缓存按 (id, level) 键控 —— 用接口回报的实际档位（缓存命中时也是真实值）
-    const level = response?.data?.[0]?.level
-    // 缓存
-    cacheAudio(id, audio, response?.data?.[0]?.br, level)
   }
 
   private async _nextFMTrack(autoplay: boolean = true) {
