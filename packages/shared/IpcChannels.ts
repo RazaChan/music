@@ -2,6 +2,11 @@ import { AppleMusicAlbum, AppleMusicArtist } from './AppleMusic'
 import { CacheAPIs } from './CacheAPIs'
 import { RepeatMode } from './playerDataTypes'
 
+export interface LyricOffsetSync {
+  trackID: number
+  offsetMs: number
+}
+
 export const enum IpcChannels {
   ClearAPICache = 'ClearAPICache',
   Minimize = 'Minimize',
@@ -27,6 +32,7 @@ export const enum IpcChannels {
   Pause = 'Pause',
   PlayOrPause = 'PlayOrPause',
   SyncProgress = 'SyncProgress',
+  SyncLyricOffset = 'SyncLyricOffset',
   Next = 'Next',
   Previous = 'Previous',
   Like = 'Like',
@@ -78,6 +84,7 @@ export interface IpcChannelsParams {
   [IpcChannels.SyncProgress]: {
     progress: number
   }
+  [IpcChannels.SyncLyricOffset]: LyricOffsetSync
   [IpcChannels.SetDesktopLyric]: {
     componentString: string
   }
@@ -171,6 +178,7 @@ export interface IpcChannelsReturns {
   [IpcChannels.SyncProgress]: {
     progress: number
   }
+  [IpcChannels.SyncLyricOffset]: LyricOffsetSync
   [IpcChannels.GetApiCache]: any
   [IpcChannels.DevDbExportJson]: void
   [IpcChannels.CacheCoverColor]: void

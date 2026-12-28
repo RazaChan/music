@@ -10,7 +10,7 @@ import { TypedElectronStore } from './store'
 import { CacheAPIs } from '@/shared/CacheAPIs'
 import { YPMTray } from './tray'
 import { Thumbar } from './windowsTaskbar'
-import fastFolderSize from 'fast-folder-size'
+import { getDirectorySize } from './utils/dirSize'
 import fs from 'fs'
 import path from 'path'
 import prettyBytes from 'pretty-bytes'
@@ -180,6 +180,12 @@ function initStoreIpcMain(win: BrowserWindow | null,store: Store<TypedElectronSt
  * 处理其他事件
  */
 function initOtherIpcMain(win: BrowserWindow | null) {
+  let lyricOffset: IpcChannelsParams[IpcChannels.SyncLyricOffset] | undefined
+  on(IpcChannels.SyncLyricOffset, (event, value) => {
+    if (event.sender !== win?.webContents) return
+    lyricOffset = value
+    lyricWin?.win?.webContents.send(IpcChannels.SyncLyricOffset, value)
+  })
   /**
    * 清除API缓存（不含音频缓存 —— 音频由 ClearAudioCache 连同磁盘文件一起管理，
    * 避免"清了表、留下孤儿文件"）
@@ -211,6 +217,10 @@ function initOtherIpcMain(win: BrowserWindow | null) {
     }
     // win cant be null
     lyricWin = new LyricsWindow(win as BrowserWindow)
+    const contents = lyricWin.win?.webContents
+    contents?.on('did-finish-load', () => {
+      if (lyricOffset) contents.send(IpcChannels.SyncLyricOffset, lyricOffset)
+    })
     return true
   })
 
@@ -293,17 +303,14 @@ function initOtherIpcMain(win: BrowserWindow | null) {
    * 用 handle（invoke 语义）返回 Promise<string> —— 原来是 on + 异步回调里写
    * event.returnValue，sendSync 根本拿不到值。
    */
-  handle(IpcChannels.GetAudioCacheSize, () => {
-    return new Promise<string>(resolve => {
-      fastFolderSize(path.join(app.getPath('userData'), './audio_cache'), (error, bytes) => {
-        if (error) {
-          log.error('[ipc] GetAudioCacheSize failed', error)
-          resolve('0 B')
-          return
-        }
-        resolve(prettyBytes(bytes ?? 0))
-      })
-    })
+  handle(IpcChannels.GetAudioCacheSize, async () => {
+    try {
+      const bytes = await getDirectorySize(path.join(app.getPath('userData'), './audio_cache'))
+      return prettyBytes(bytes)
+    } catch (error) {
+      log.error('[ipc] GetAudioCacheSize failed', error)
+      return '0 B'
+    }
   })
 
   /**

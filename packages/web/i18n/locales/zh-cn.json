@@ -1,5 +1,13 @@
 {
+  "lyric-timing": {
+    "title": "歌词校准",
+    "earlier": "提前 0.1 秒",
+    "later": "延后 0.1 秒",
+    "reset": "重置"
+  },
   "common": {
+    "retry-playback": "重试播放",
+    "playback-failed": "未能播放",
     "recent": "最近播放",
     "album_one": "专辑",
     "album_other": "专辑",
@@ -259,6 +267,12 @@
     "reorder-track": "调整《{{track}}》的位置",
     "reorder-hint": "拖动排序，或按上、下方向键移动",
     "reorder-failed": "未能保存歌曲顺序，请重试。",
+    "find-in-playlist": "在歌单中查找歌曲或歌手",
+    "clear-find": "清空查找",
+    "find-results": "找到 {{count}} 首",
+    "find-empty": "没有匹配的歌曲",
+    "find-loading": "正在加载其余歌曲",
+    "find-partial": "仅搜索了已加载的歌曲",
     "delete": "删除",
     "delete-title": "删除歌单？",
     "delete-description": "此操作不可撤销，歌单将从你的账号中删除。"

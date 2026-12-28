@@ -31,13 +31,13 @@ export const shouldActivateTrackRow = (e: TrackRowEvent, isMobile: boolean): boo
   isTrackPlayKey(e) || shouldPlayOnClick(e, isMobile)
 
 /** 统一的曲目右键菜单（此前 PlayingNext 漏了 preventDefault） */
-export function openTrackContextMenu(e: TrackRowEvent, trackID: number) {
+export function openTrackContextMenu(e: TrackRowEvent, trackID: number, disableMultiSelect?: boolean) {
   e.preventDefault()
   openContextMenu({
     event: e as React.MouseEvent<HTMLElement>,
     type: 'track',
     dataSourceID: trackID,
-    options: { useCursorPosition: true },
+    options: { useCursorPosition: true, disableMultiSelect },
   })
 }
 
@@ -50,11 +50,11 @@ export function openTrackContextMenu(e: TrackRowEvent, trackID: number) {
 export function handleTrackRowEvent(
   e: TrackRowEvent,
   trackID: number,
-  opts: { onPlay?: (id: number) => void; isLoading?: boolean }
+  opts: { onPlay?: (id: number) => void; isLoading?: boolean; disableMultiSelect?: boolean }
 ) {
   if (opts.isLoading) return
   if (e.type === 'contextmenu') {
-    openTrackContextMenu(e, trackID)
+    openTrackContextMenu(e, trackID, opts.disableMultiSelect)
     return
   }
   if (shouldActivateTrackRow(e, isMobileViewport())) opts.onPlay?.(trackID)

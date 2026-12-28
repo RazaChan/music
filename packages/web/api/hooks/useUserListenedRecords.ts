@@ -21,7 +21,7 @@ export default function useUserListenedRecords(params: { type: 'week' | 'all' })
             api: CacheAPIs.ListenedRecords,
           })
           .then(cache => {
-            if (cache) reactQueryClient.setQueryData(key, cache)
+            if (cache && !reactQueryClient.getQueryData(key)) reactQueryClient.setQueryData(key, cache)
           })
       }
 

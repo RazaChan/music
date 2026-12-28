@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   }>,
   fetchAudioSource: vi.fn(),
   fetchTracks: vi.fn(),
+  cacheAudio: vi.fn(),
   toast: vi.fn(),
   settings: { audioQuality: 'exhigh', qqCookie: '', miguCookie: '', jooxCookie: '' },
 }))
@@ -56,7 +57,7 @@ vi.mock('@/web/api/hooks/usePlaylist', () => ({ fetchPlaylistWithReactQuery: vi.
 vi.mock('@/web/api/hooks/useAlbum', () => ({ fetchAlbumWithReactQuery: vi.fn() }))
 vi.mock('@/web/api/hooks/useArtist', () => ({ fetchArtistWithReactQuery: vi.fn() }))
 vi.mock('@/web/api/personalFM', () => ({ fmTrash: vi.fn() }))
-vi.mock('@/web/api/r3play', () => ({ cacheAudio: vi.fn() }))
+vi.mock('@/web/api/r3play', () => ({ cacheAudio: mocks.cacheAudio }))
 vi.mock('@/web/api/user', () => ({ scrobble: vi.fn() }))
 vi.mock('react-hot-toast', () => ({ default: mocks.toast }))
 vi.mock('@/web/utils/isLyricsWindow', () => ({ isLyricsWindow: false }))
@@ -122,6 +123,24 @@ describe('音质档位传递与实际音质状态', () => {
     const p = makePlayer([11], 0)
     await playAudio(p)
     expect(p.audioQuality?.fromCache).toBe(true)
+  })
+
+  it('缓存使用实际播放响应的元数据，不随加载期间的音质设置变化', async () => {
+    vi.stubGlobal('ipcRenderer', { send: vi.fn() })
+    try {
+      const url = 'https://m8.music.126.net/a.mp3'
+      mocks.fetchAudioSource.mockResolvedValueOnce({
+        data: [{ url, level: 'standard', br: 128000 }],
+      })
+      await playAudio(makePlayer([11], 0))
+      mocks.settings.audioQuality = 'lossless'
+      fireLoad()
+
+      expect(mocks.fetchAudioSource).toHaveBeenCalledTimes(1)
+      expect(mocks.cacheAudio).toHaveBeenCalledWith(11, `${url}?dash-id=11`, 128000, 'standard')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('切歌时清空上一首的音质信息', async () => {

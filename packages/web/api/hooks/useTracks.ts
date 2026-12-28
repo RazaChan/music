@@ -72,6 +72,8 @@ export default function useTracks(params: FetchTracksParams) {
     refetchInterval: false,
     refetchOnWindowFocus: false,
     staleTime: Infinity,
+    // 桌面端 API 走本地回环 Fastify（含 SQLite 缓存），不受 navigator.onLine 影响
+    networkMode: 'always',
   })
 }
 
@@ -93,6 +95,7 @@ export function fetchTracksWithReactQuery(params: FetchTracksParams) {
       return retryCount * 500
     },
     staleTime: 86400000,
+    networkMode: 'always',
   })
 }
 
@@ -107,5 +110,7 @@ export function fetchAudioSourceWithReactQuery(params: FetchAudioSourceParams) {
     },
     retry: 1,
     staleTime: 0, // TODO: Web版1小时缓存
+    // 离线时仍需请求本地缓存路由（桌面端），Web 端离线也应快速失败而非永久 paused
+    networkMode: 'always',
   })
 }

@@ -16,7 +16,7 @@ import { State } from '../utils/player'
 
 const LayoutMobile = () => {
   const playerSnapshot = useSnapshot(player)
-  const showPlayer = !!playerSnapshot.track
+  const showPlayer = !!playerSnapshot.track || playerSnapshot.stoppedOnPlaybackFailure
   const location = useLocation()
 
   return (

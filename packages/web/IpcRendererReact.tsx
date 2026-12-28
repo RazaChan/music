@@ -1,6 +1,7 @@
 import { IpcChannels } from '@/shared/IpcChannels'
 import useUserLikedTracksIDs, { useMutationLikeATrack } from '@/web/api/hooks/useUserLikedTracksIDs'
 import player from '@/web/states/player'
+import { lyricOffsets } from '@/web/states/lyricOffsets'
 import useIpcRenderer from '@/web/hooks/useIpcRenderer'
 import { State as PlayerState } from '@/web/utils/player'
 import { isLyricsWindow } from '@/web/utils/isLyricsWindow'
@@ -18,7 +19,9 @@ const IpcRendererReact = () => {
   // NOTE: `progress` is deliberately NOT read here — it mutates 2x/sec
   // while playing; the valtio op subscription below forwards it to the
   // main process without re-rendering this component.
-  const { track, state, trackID } = useSnapshot(player)
+  const { track, state, trackID, originalLyricTrackID } = useSnapshot(player)
+  const { byTrack } = useSnapshot(lyricOffsets)
+  const offsetMs = originalLyricTrackID === trackID ? byTrack[trackID] ?? 0 : 0
   const trackIDRef = useRef(0)
 
   // Liked songs ids
@@ -109,6 +112,12 @@ const IpcRendererReact = () => {
       trackID: trackID,
     })
   }, [trackID])
+
+  useEffect(() => {
+    if (!isLyricsWindow) {
+      window.ipcRenderer?.send(IpcChannels.SyncLyricOffset, { trackID, offsetMs })
+    }
+  }, [trackID, offsetMs])
 
   useEffect(() => {
     const playing = [PlayerState.Playing, PlayerState.Loading].includes(state)

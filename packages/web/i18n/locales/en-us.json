@@ -1,5 +1,13 @@
 {
+  "lyric-timing": {
+    "title": "Lyric timing",
+    "earlier": "Earlier by 0.1s",
+    "later": "Later by 0.1s",
+    "reset": "Reset"
+  },
   "common": {
+    "retry-playback": "Retry playback",
+    "playback-failed": "Could not play",
     "recent": "Recent",
     "artist_one": "Artist",
     "daily": "Daily",
@@ -259,6 +267,13 @@
     "reorder-track": "Reorder {{track}}",
     "reorder-hint": "Drag to reorder, or use the Up and Down arrow keys",
     "reorder-failed": "Couldn't save the song order. Try again.",
+    "find-in-playlist": "Find songs or artists in playlist",
+    "clear-find": "Clear playlist search",
+    "find-results_one": "{{count}} match",
+    "find-results_other": "{{count}} matches",
+    "find-empty": "No matching songs",
+    "find-loading": "Loading the remaining songs",
+    "find-partial": "Only loaded songs were searched",
     "delete": "Delete",
     "delete-title": "Delete playlist?",
     "delete-description": "This cannot be undone. The playlist will be removed from your account."

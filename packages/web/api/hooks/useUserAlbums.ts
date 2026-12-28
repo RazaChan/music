@@ -25,7 +25,7 @@ export default function useUserAlbums(params: FetchUserAlbumsParams = {}) {
             query: params,
           })
           .then(cache => {
-            if (cache) reactQueryClient.setQueryData(key, cache)
+            if (cache && !reactQueryClient.getQueryData(key)) reactQueryClient.setQueryData(key, cache)
           })
       }
 

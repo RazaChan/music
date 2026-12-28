@@ -34,7 +34,8 @@ service.interceptors.response.use(
   (error: AxiosError) => {
     const { response } = error
     const data = response?.data as any
-    if (data?.code === 301 && data?.message === '未登录') {
+    // 上游未登录返回 { code: 301, msg: '未登录' | null }（部分端点为 message），只认 code
+    if (data?.code === 301) {
       // 会话已失效：做本地清理（节流，见 utils/session.ts）。
       // 必须异步延迟执行 —— 同步执行会在当前查询自己的 rejection 链里
       // cancel 它自己，产生未处理的 CancelledError（冒烟实测抓到）。

@@ -21,7 +21,7 @@ export default function useUserArtists() {
             api: CacheAPIs.UserArtists,
           })
           .then(cache => {
-            if (cache) reactQueryClient.setQueryData(key, cache)
+            if (cache && !reactQueryClient.getQueryData(key)) reactQueryClient.setQueryData(key, cache)
           })
       }
       return fetchUserArtists()

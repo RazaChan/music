@@ -11,6 +11,7 @@ interface ContextMenu {
   dataSourceID: string | number | null
   options: {
     useCursorPosition?: boolean
+    disableMultiSelect?: boolean
   } | null
 }
 

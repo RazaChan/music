@@ -11,6 +11,9 @@ import persistedUiStates from '@/web/states/persistedUiStates'
 import { lyricParser, YrcLine, YrcWord } from '@/web/utils/lyric'
 import YrcWordSpan from '@/web/components/Lyrics/YrcWordSpan'
 import { subscribeAudioTime } from '@/web/utils/audioTime'
+import { audioTimeAtLyric, findLyricLine, lyricTimeAt } from '@/web/utils/lyricTiming'
+import { lyricOffsets } from '@/web/states/lyricOffsets'
+import LyricTimingMenu from '@/web/components/Lyrics/LyricTimingMenu'
 
 
 /**
@@ -61,13 +64,21 @@ const Lyrics = memo(() => {
   // Only re-render when the active line actually changes.
   const [currentLineIndex, setCurrentLineIndex] = useState(0)
 
-  const { trackID } = useSnapshot(player)
+  const { trackID, originalLyricTrackID } = useSnapshot(player)
+  const { byTrack } = useSnapshot(lyricOffsets)
+  const canCalibrate = trackID > 0 && originalLyricTrackID === trackID
+  const offsetMs = canCalibrate ? byTrack[trackID] ?? 0 : 0
+  const offsetRef = useRef(offsetMs)
+  useLayoutEffect(() => { offsetRef.current = offsetMs }, [offsetMs])
   const { lyricsBlur, minimizePlayer } = useSnapshot(persistedUiStates)
   const { enableBreathingEffect } = useSnapshot(settings)
 
   const lyricsRes = useLyric({ id: trackID })
   const lyricsResponse = lyricsRes.data
-  const { lyric: lyrics, tlyric: tlyrics, yrc, romalrc } = lyricParser(lyricsResponse)
+  const { lyric: lyrics, tlyric: tlyrics, yrc, romalrc } = useMemo(
+    () => lyricParser(lyricsResponse),
+    [lyricsResponse]
+  )
 
   const userScrollingRef = useRef(false)
   const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -113,7 +124,9 @@ const Lyrics = memo(() => {
       if (!row) return
       const t = parseFloat(row.dataset.lineTime || '')
       if (!Number.isFinite(t)) return
-      player.progress = t
+      const adjustedTime = audioTimeAtLyric(t, offsetRef.current)
+      const duration = (player.track?.dt ?? 0) / 1000
+      player.progress = duration > 0 ? Math.min(adjustedTime, duration) : adjustedTime
       player.play(true)
     }
 
@@ -185,28 +198,12 @@ const Lyrics = memo(() => {
   useEffect(() => {
     if (mainLines.length === 0) return
 
-    // Binary search — O(log n) per frame instead of O(n).
-    const findLineIndex = (time: number, lines: { time: number }[]) => {
-      let lo = 0
-      let hi = lines.length - 1
-      let ans = 0
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1
-        if (lines[mid].time <= time) {
-          ans = mid
-          lo = mid + 1
-        } else {
-          hi = mid - 1
-        }
-      }
-      return ans
-    }
-
-    const unsubscribe = subscribeAudioTime(time => {
+    const unsubscribe = subscribeAudioTime(audioTime => {
       const lines = mainLinesRef.current
       if (!lines.length) return
 
-      const newIndex = findLineIndex(time, lines)
+      const time = lyricTimeAt(audioTime, offsetMs)
+      const newIndex = findLyricLine(time, lines)
       const lineChanged = newIndex !== lastLineIndexRef.current
 
       if (lineChanged) {
@@ -245,7 +242,7 @@ const Lyrics = memo(() => {
     })
 
     return unsubscribe
-  }, [mainLines, hasYrc])
+  }, [mainLines, hasYrc, offsetMs])
 
   // ---------- Auto-scroll + line transition animation ----------
   // Look up the row by attribute (fast — single descendant hit) instead
@@ -362,6 +359,9 @@ const Lyrics = memo(() => {
             : 'text-accent-color-600 dark:text-accent-color-400'
         )}
       >
+        {canCalibrate && mainLines.length > 0 && (
+          <LyricTimingMenu key={trackID} trackID={trackID} offsetMs={offsetMs} />
+        )}
         <div
           ref={containerRef}
           className={cx(
