@@ -119,9 +119,75 @@ describe('音源失败生命周期', () => {
     fireError()
     await vi.waitFor(() => expect(p.trackIndex).toBe(1))
     expect(internals(p)._consecutiveFailures).toBe(1)
-    expect(mocks.toast).toHaveBeenCalledWith('无法播放此歌曲')
+    expect(p.failedTrackIDs).toEqual([11])
+    expect(p.stoppedOnPlaybackFailure).toBe(false)
+    expect(mocks.toast).not.toHaveBeenCalled()
     // 跳到 22 后会为它建新 Howl
     await vi.waitFor(() => expect(mocks.howlInstances.length).toBe(3))
+  })
+
+  it('only switches back to a skipped song when explicitly retried', async () => {
+    const p = makePlayer([11, 22], 0)
+    mocks.fetchAudioSource.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ data: [] })
+    await playAudio(p)
+    await vi.waitFor(() => expect(p.trackID).toBe(22))
+    await vi.waitFor(() => expect(p.state).toBe(State.Playing))
+    fireLoad()
+    expect(p.failedTrackIDs).toEqual([11])
+
+    p.retryFailedTrack(11)
+    await vi.waitFor(() => expect(p.state).toBe(State.Playing))
+    fireLoad()
+    expect(p.trackID).toBe(11)
+    expect(p.trackList).toEqual([11, 22])
+    expect(p.failedTrackIDs).toEqual([])
+  })
+
+  it('offers retry at a failed queue tail, but not at a natural end', async () => {
+    const p = makePlayer([11, 22], 1)
+    mocks.fetchAudioSource.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ data: [] })
+    await playAudio(p, false)
+    await vi.waitFor(() => expect(p.stoppedOnPlaybackFailure).toBe(true))
+    expect(p.state).toBe(State.Paused)
+    expect(mocks.howlPlay).not.toHaveBeenCalled()
+    p.nextTrack()
+    expect(p.stoppedOnPlaybackFailure).toBe(true)
+
+    p.retryFailedTrack(22)
+    await vi.waitFor(() => expect(p.state).toBe(State.Playing))
+    fireLoad()
+    lastHowl().options.onend()
+    expect(p.state).toBe(State.Paused)
+    expect(p.stoppedOnPlaybackFailure).toBe(false)
+    expect(p.failedTrackIDs).toEqual([])
+  })
+
+  it('ignores a stale source response after explicitly starting the same song again', async () => {
+    const p = makePlayer([11], 0)
+    let finishOldRequest!: (value: { data: Array<{ url: string }> }) => void
+    mocks.fetchAudioSource.mockImplementationOnce(() => new Promise(resolve => {
+      finishOldRequest = resolve
+    }))
+    const oldRequest = playAudio(p)
+    await p.playTrack(11)
+    await vi.waitFor(() => expect(p.state).toBe(State.Playing))
+    finishOldRequest({ data: [{ url: 'https://m8.music.126.net/old.mp3' }] })
+    await oldRequest
+    expect(mocks.howlInstances).toHaveLength(1)
+  })
+
+  it('clears failure state when deleting the failed current track from the queue', async () => {
+    const p = makePlayer([11], 0)
+    mocks.fetchAudioSource.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ data: [] })
+    await playAudio(p, false)
+    await vi.waitFor(() => expect(p.stoppedOnPlaybackFailure).toBe(true))
+    expect(p.failedTrackIDs).toEqual([11])
+
+    p.deleteFromPlaylist(11)
+    expect(p.trackList).toEqual([])
+    expect(p.failedTrackIDs).toEqual([])
+    expect(p.stoppedOnPlaybackFailure).toBe(false)
+    expect(p.state).toBe(State.Paused)
   })
 
   it('连续失败达到上限 min(列表长度,10) 后暂停并提示，不无限跳歌', async () => {

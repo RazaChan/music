@@ -17,6 +17,7 @@ import { scrobble } from '@/web/api/user'
 import { fetchArtistWithReactQuery } from '../api/hooks/useArtist'
 import { appName } from './const'
 import { isLyricsWindow } from './isLyricsWindow'
+import { isOriginalLyricRecording } from './lyricTiming'
 import { PLAYER_STATE_VERSION, sanitizePlayerState } from './playerState'
 import settings from '@/web/states/settings'
 
@@ -81,6 +82,10 @@ export class Player {
   private _consecutiveFailures: number = 0
   /** 本曲目是否已做过一次「重新取 URL」重试（CDN 链接会过期） */
   private _retriedTrackID: TrackID | null = null
+  private _audioAttempt = 0
+  failedTrackIDs: TrackID[] = []
+  stoppedOnPlaybackFailure = false
+  originalLyricTrackID = 0
 
   /**
    * Persistence hook, set by the store (states/player.ts). Invoked after a
@@ -284,6 +289,9 @@ export class Player {
   }
 
   private _setStateToLoading() {
+    this._audioAttempt += 1
+    this.stoppedOnPlaybackFailure = false
+    this.originalLyricTrackID = 0
     this._scrobble()
     this.state = State.Loading
     // 显式切歌取消恢复期的 pendingSeek（init 的恢复路径不经过这里）
@@ -396,6 +404,7 @@ export class Player {
   private async _playTrack(autoplay: boolean = true) {
     const id = this.trackID
     if (!id) return
+    const attempt = this._audioAttempt
     this.state = State.Loading
     // fetch 抛错（网络/上游 500）与返回空同样处理 —— 本方法常被
     // fire-and-forget 调用，未捕获的 rejection 会变成全局未处理异常
@@ -406,9 +415,13 @@ export class Player {
       track = null
     }
     // 慢元数据返回时曲目已切走：不覆盖当前曲目，也不拉取旧音源
-    if (this.trackID !== id) return
+    if (this.trackID !== id || this._audioAttempt !== attempt) return
     if (!track) {
       toast('加载歌曲信息失败')
+      if (this.mode === Mode.TrackList) {
+        if (!this.failedTrackIDs.includes(id)) this.failedTrackIDs.push(id)
+        this.stoppedOnPlaybackFailure = true
+      }
       // 不能停留在 Loading —— 那会让 UI 永久卡在加载态
       this.state = State.Ready
       return
@@ -423,18 +436,22 @@ export class Player {
    * Play audio via howler
    */
   private async _playAudio(autoplay: boolean = true) {
+    const attempt = ++this._audioAttempt
     // 恢复期的 pendingSeek 拥有进度值，不能清零（见 init）
     if (this._pendingSeek === null) this._progress = 0
     const { audio, id, quality } = await this._fetchAudioSource(this.trackID)
 
     // 过期响应：用户已经切到别的歌了
-    if (this.trackID !== id) return
+    if (this.trackID !== id || this._audioAttempt !== attempt) return
     if (!audio) {
       this._handlePlaybackFailure(id, autoplay)
       return
     }
     this.audioQuality = quality
-    this._playAudioViaHowler(audio, id, quality, autoplay)
+    this.originalLyricTrackID = quality && isOriginalLyricRecording(audio, quality.source, quality.fromCache)
+      ? id
+      : 0
+    this._playAudioViaHowler(audio, id, quality, autoplay, attempt)
   }
 
   /**
@@ -455,29 +472,40 @@ export class Player {
     }
 
     this._consecutiveFailures += 1
+    const trackListMode = this.mode === Mode.TrackList
+    if (trackListMode && !this.failedTrackIDs.includes(id)) this.failedTrackIDs.push(id)
     const listLength = this.mode === Mode.FM ? this.fmTrackList.length : this.trackList.length
     const cap = Math.min(Math.max(listLength, 1), 10)
-    if (this._consecutiveFailures >= cap) {
+    const reachedLimit = this._consecutiveFailures >= cap
+    if (reachedLimit || (trackListMode && this._nextTrackIndex === undefined)) {
       this._consecutiveFailures = 0
       this._retriedTrackID = null
-      toast('多首歌曲无法播放，已停止播放')
+      this.stoppedOnPlaybackFailure = trackListMode
+      toast(reachedLimit && listLength > 1 ? '多首歌曲无法播放，已停止播放' : '无法播放此歌曲')
       this.pause()
       return
     }
-    toast('无法播放此歌曲')
+    if (!trackListMode) toast('无法播放此歌曲')
     // 推进时保留原始 autoplay 意图：恢复路径（false）的失败推进不得自动出声
     this.nextTrack(false, autoplay)
   }
 
-  private _playAudioViaHowler(audio: string, id: number, quality: Player['audioQuality'], autoplay: boolean) {
+  private _playAudioViaHowler(
+    audio: string,
+    id: number,
+    quality: Player['audioQuality'],
+    autoplay: boolean,
+    attempt: number
+  ) {
     Howler.unload()
 
     const url = audio.includes('?') ? `${audio}&dash-id=${id}` : `${audio}?dash-id=${id}`
     let failureReported = false
+    const isCurrentAttempt = () => _howler === howler && this._audioAttempt === attempt
     const reportFailure = () => {
       // new Howl() 与 crossOrigin 后的 node.load() 会对同一 URL 发起两次请求，
       // onloaderror / onplayerror 可能重复触发：每个 Howl 实例只上报一次失败。
-      if (failureReported || _howler !== howler) return
+      if (failureReported || !isCurrentAttempt()) return
       failureReported = true
       this._handlePlaybackFailure(id, autoplay)
     }
@@ -488,7 +516,7 @@ export class Player {
       autoplay,
       volume: 1,
       onend: () => {
-        this._howlerOnEndCallback()
+        if (!failureReported && isCurrentAttempt()) this._howlerOnEndCallback()
       },
       onloaderror: reportFailure,
       onplayerror: reportFailure,
@@ -519,7 +547,7 @@ export class Player {
       this.state = State.Playing
     }
     howler.once('load', () => {
-      if (_howler !== howler) return
+      if (failureReported || !isCurrentAttempt()) return
       // 恢复期的进度在这里一次性应用（init 设置的 pendingSeek）
       if (this._pendingSeek !== null) {
         const resumeAt = this._pendingSeek
@@ -537,6 +565,9 @@ export class Player {
       // 成功加载即视为播放链路恢复，清零失败计数
       this._consecutiveFailures = 0
       this._retriedTrackID = null
+      if (this.mode === Mode.TrackList && this.failedTrackIDs.includes(id)) {
+        this.failedTrackIDs = this.failedTrackIDs.filter(trackID => trackID !== id)
+      }
       // 音质元数据必须跟本次播放的 URL 一起落盘，不能按可能已变化的设置重新取流。
       if (window.ipcRenderer && !quality?.fromCache) {
         void cacheAudio(id, url, quality?.br ?? undefined, quality?.level ?? undefined)
@@ -589,6 +620,10 @@ export class Player {
    * @param {boolean} fade fade in
    */
   play(fade: boolean = false) {
+    if (this.stoppedOnPlaybackFailure) {
+      this.retryFailedTrack(this.trackID)
+      return
+    }
     if (_howler.playing()) {
       this.state = State.Playing
       return
@@ -651,6 +686,7 @@ export class Player {
    * Play previous track
    */
   prevTrack() {
+    if (this.stoppedOnPlaybackFailure && this._prevTrackIndex === undefined) return
     this._setStateToLoading()
     this._progress = 0
     if (this.mode === Mode.FM) {
@@ -671,6 +707,7 @@ export class Player {
    * @param autoplay 失败推进时透传的播放意图（恢复路径为 false，不自动出声）
    */
   nextTrack(forceFM: boolean = false, autoplay: boolean = true) {
+    if (this.stoppedOnPlaybackFailure && !forceFM && this._nextTrackIndex === undefined) return
     this._setStateToLoading()
     this._progress = 0
     if (forceFM || this.mode === Mode.FM) {
@@ -696,6 +733,9 @@ export class Player {
   playAList(list: TrackID[], autoPlayTrackID?: null | number) {
     this._setStateToLoading()
     this.mode = Mode.TrackList
+    this.failedTrackIDs = []
+    this._consecutiveFailures = 0
+    this._retriedTrackID = null
     this.trackList = list
     this._trackIndex = autoPlayTrackID ? list.findIndex(t => t === autoPlayTrackID) : 0
     this._playTrack()
@@ -742,14 +782,23 @@ export class Player {
     if (!this.trackList.includes(trackID)) {
       return
     }
+    this.failedTrackIDs = this.failedTrackIDs.filter(id => id !== trackID)
     // Check whether we are deleting the content that we are playing
     if (this.track?.id != undefined && this.track?.id != trackID){
       this.trackList = this.trackList.filter(item => item != trackID)
       return
     }
+    if (this.trackID === trackID) {
+      this.stoppedOnPlaybackFailure = false
+    }
     // If we are deleting current playing. Switch to the next first
     this.prevTrack()
     this.trackList = this.trackList.filter(item => item != trackID)
+    if (this.trackList.length === 0) {
+      this._track = null
+      this.pause()
+      return
+    }
     this.nextTrack()
   }
 
@@ -870,6 +919,11 @@ export class Player {
     }
   }
 
+  retryFailedTrack(trackID: TrackID) {
+    if (this.mode !== Mode.TrackList || !this.failedTrackIDs.includes(trackID)) return
+    void this.playTrack(trackID)
+  }
+
   /**
    * Trash current PersonalFMTrack
    */
@@ -890,6 +944,11 @@ export class Player {
       // 最终 state 永久卡在 Loading
       toast('播放失败，歌曲不在列表内')
       return
+    }
+    if (this.failedTrackIDs.includes(trackID)) {
+      this._retriedTrackID = null
+      this._consecutiveFailures = 0
+      this.failedTrackIDs = this.failedTrackIDs.filter(id => id !== trackID)
     }
     this._setStateToLoading()
     this._trackIndex = index

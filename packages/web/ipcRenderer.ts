@@ -6,6 +6,9 @@ import toast from 'react-hot-toast'
 import { changeAccentColor, changeTheme, resolveTheme } from './utils/theme'
 import { updateDownloadProgress } from './states/downloads'
 import { RepeatMode } from '@/shared/playerDataTypes'
+import { desktopLyricOffset } from '@/web/states/lyricOffsets'
+import { clampLyricOffset } from '@/web/utils/lyricTiming'
+import { isLyricsWindow } from '@/web/utils/isLyricsWindow'
 
 const on = <T extends keyof IpcChannelsParams & keyof IpcChannelsReturns>(
   channel: T,
@@ -37,6 +40,13 @@ export function ipcRenderer() {
 
   on(IpcChannels.SyncProgress, (e, { progress }) => {
     player.progress = progress
+  })
+
+  on(IpcChannels.SyncLyricOffset, (_event, { trackID, offsetMs }) => {
+    if (!isLyricsWindow) return
+    desktopLyricOffset.trackID = trackID
+    desktopLyricOffset.offsetMs = clampLyricOffset(offsetMs)
+    if (trackID !== player.trackID) player.trackID = trackID
   })
 
   on(IpcChannels.SyncAccentColor, (e, { color }) => {

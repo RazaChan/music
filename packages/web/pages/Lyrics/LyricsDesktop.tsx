@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSnapshot } from 'valtio'
 import { cx } from '@emotion/css'
 import useLyric from '@/web/api/hooks/useLyric'
@@ -7,6 +7,8 @@ import player from '@/web/states/player'
 import { subscribeAudioTime } from '@/web/utils/audioTime'
 import LyricsWindowTitleBar from '@/web/components/LyricsWindow/LyricsWindowTitleBar'
 import YrcWordSpan from '@/web/components/Lyrics/YrcWordSpan'
+import { desktopLyricOffset } from '@/web/states/lyricOffsets'
+import { findLyricLine, lyricTimeAt } from '@/web/utils/lyricTiming'
 
 // Spring-ish easing standing in for the previous framer-motion spring
 // ({ duration: 0.6, bounce: 0.36 }) — slight overshoot, driven by a plain
@@ -90,28 +92,13 @@ const LyricRow = memo(
 )
 LyricRow.displayName = 'LyricRow'
 
-/** Last line whose time <= t — O(log n) instead of the old O(n) scan. */
-const findLineIndex = (time: number, lines: { time: number }[]) => {
-  let lo = 0
-  let hi = lines.length - 1
-  let ans = 0
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1
-    if (lines[mid].time <= time) {
-      ans = mid
-      lo = mid + 1
-    } else {
-      hi = mid - 1
-    }
-  }
-  return ans
-}
-
 const LyricsDesktop = memo(() => {
   const scrollerRef = useRef<HTMLDivElement>(null)
   // Only re-renders when the active line actually changes.
   const [currentLineIndex, setCurrentLineIndex] = useState(0)
   const { trackID } = useSnapshot(player)
+  const synced = useSnapshot(desktopLyricOffset)
+  const offsetMs = synced.trackID === trackID ? synced.offsetMs : 0
 
   const lyricsRes = useLyric({ id: trackID })
   const lyricsResponse = lyricsRes.data
@@ -130,58 +117,41 @@ const LyricsDesktop = memo(() => {
     [hasYrc, yrc, lyrics]
   )
 
-  const linesRef = useRef(mainLines)
-  const lastIndexRef = useRef(-1)
-  useEffect(() => {
-    linesRef.current = mainLines
-    lastIndexRef.current = -1
-    setCurrentLineIndex(0)
-  }, [mainLines])
-
   // ── 活跃行的逐词注册表：仅活跃行挂载 word spans，行切换时重建 ──
-  const activeWordsRef = useRef<{ el: HTMLSpanElement; start: number; end: number }[]>([])
+  const activeWordsRef = useRef(new Map<YrcWord, HTMLSpanElement>())
   const registerWord = useCallback(
     (el: HTMLSpanElement | null, w: YrcWord) => {
-      if (el) {
-        activeWordsRef.current.push({ el, start: w.time, end: w.time + w.duration })
-      } else {
-        activeWordsRef.current = activeWordsRef.current.filter(word => word.el !== el)
-      }
+      if (el) activeWordsRef.current.set(w, el)
+      else activeWordsRef.current.delete(w)
     },
     []
   )
-  // 行切换时清空注册表（旧行的 spans 卸载时也会自行移除，这里是兜底重置）
-  useEffect(() => {
-    activeWordsRef.current = activeWordsRef.current.filter(word =>
-      document.contains(word.el)
-    )
-  }, [currentLineIndex])
+  const paintWords = useCallback((time: number) => {
+    for (const [word, el] of activeWordsRef.current) {
+      const progress = Math.min(1, Math.max(0, (time - word.time) / Math.max(word.duration, 0.001)))
+      el.style.setProperty('--p', progress.toFixed(3))
+    }
+  }, [])
 
-  // Line tracking + 逐词填充 run on the shared RAF loop (utils/audioTime.ts)
-  // reading liveCurrentTime() — no per-frame React state. The lyrics window
-  // has no Howl of its own; its progress arrives via IPC SyncProgress.
+  // The newly active row registers its spans during commit. Paint once here
+  // even if the audio clock is paused and no further RAF update will arrive.
+  useLayoutEffect(() => {
+    paintWords(lyricTimeAt(player.liveCurrentTime(), offsetMs))
+  }, [currentLineIndex, mainLines, offsetMs, paintWords])
+
+  const lastIndexRef = useRef(-1)
   useEffect(() => {
-    return subscribeAudioTime(time => {
-      const lines = linesRef.current
-      if (lines.length === 0) return
-      // +0.2s lead so lines highlight slightly early, as before.
-      const index = findLineIndex(time + 0.2, lines)
+    if (!mainLines.length) return
+    return subscribeAudioTime(audioTime => {
+      const time = lyricTimeAt(audioTime, offsetMs)
+      const index = findLyricLine(time, mainLines)
       if (index !== lastIndexRef.current) {
         lastIndexRef.current = index
         setCurrentLineIndex(index)
       }
-      // 逐词填充：直接改活跃行 word spans 的 --p（CSS 变量，零 React 渲染）
-      const bucket = activeWordsRef.current
-      for (let i = 0; i < bucket.length; i++) {
-        const w = bucket[i]
-        let p: number
-        if (time >= w.end) p = 1
-        else if (time <= w.start) p = 0
-        else p = (time - w.start) / Math.max(w.end - w.start, 0.001)
-        w.el.style.setProperty('--p', p.toFixed(3))
-      }
+      paintWords(time)
     })
-  }, [])
+  }, [mainLines, offsetMs, paintWords])
 
   // Keep the active line centered.
   useEffect(() => {

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { useSnapshot } from 'valtio'
 import React from 'react'
 import { Virtuoso } from 'react-virtuoso'
+import type { StateSnapshot, VirtuosoHandle } from 'react-virtuoso'
 import TrackRow from './Track'
 import { useTrackDrag } from './useTrackDrag'
 import type { ReorderTrack } from './useTrackDrag'
@@ -22,6 +23,10 @@ function TrackList({
   Header,
   onReorder,
   savingOrder,
+  toolbar,
+  filtering = false,
+  viewportRef,
+  restoreViewport,
 }: {
   tracks?: Track[]
   onPlay: (id: number) => void
@@ -31,13 +36,18 @@ function TrackList({
   Header?: React.FC
   onReorder?: ReorderTrack
   savingOrder?: boolean
+  toolbar?: React.ReactNode
+  filtering?: boolean
+  viewportRef?: React.Ref<VirtuosoHandle>
+  restoreViewport?: StateSnapshot
 }) {
   // Only subscribe to the two fields we actually render. Skipping `progress`
   // here is critical: without it, this list re-renders ~12×/s during playback.
   const { trackID, state } = useSnapshot(player)
   // 多选模式：行点击切换选中，不再触发播放
-  const { active: selecting } = useSnapshot(trackSelection)
-  const reorder = selecting ? undefined : onReorder
+  const { active } = useSnapshot(trackSelection)
+  const selecting = active && !filtering
+  const reorder = selecting || filtering ? undefined : onReorder
   const surface = useRef<HTMLDivElement>(null)
   const drag = useTrackDrag(savingOrder ? undefined : reorder, tracks)
   const { t } = useTranslation()
@@ -45,13 +55,13 @@ function TrackList({
   // 统一激活规则：移动单击 / 桌面双击 / 键盘 Enter（utils/trackActivation.ts）
   const handleClick = useCallback(
     (e: TrackRowEvent, id: number) => {
-      if (trackSelection.active) {
+      if (trackSelection.active && !filtering) {
         toggleSelect(id)
         return
       }
-      handleTrackRowEvent(e, id, { onPlay, isLoading })
+      handleTrackRowEvent(e, id, { onPlay, isLoading, disableMultiSelect: filtering })
     },
-    [isLoading, onPlay]
+    [filtering, isLoading, onPlay]
   )
 
   // No scrollSeekConfiguration: we render real <Track> rows during fast
@@ -62,19 +72,22 @@ function TrackList({
   return (
     <div
       ref={surface}
-      className={cx('@container', className)}
+      className={cx('@container flex flex-col', className)}
+      style={{ height: 'calc(100dvh - 132px)' }}
       aria-busy={savingOrder}
       onPointerMove={reorder ? drag.move : undefined}
       onPointerUp={reorder ? drag.drop : undefined}
       onPointerCancel={reorder ? drag.cancel : undefined}
       onLostPointerCapture={reorder ? drag.cancel : undefined}
     >
+      {toolbar}
       <Virtuoso
+        key={filtering ? 'filtered' : 'all'}
+        ref={viewportRef}
+        restoreStateFrom={filtering ? undefined : restoreViewport}
         scrollerRef={drag.scrollerRef}
         className=' no-scrollbar'
-        style={{
-          height: 'calc(100dvh - 132px)',
-        }}
+        style={{ flex: '1 1 0%', minHeight: 0 }}
         data={tracks}
         computeItemKey={onReorder ? trackKey : indexKey}
         components={components}

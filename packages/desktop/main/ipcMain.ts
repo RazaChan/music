@@ -180,6 +180,12 @@ function initStoreIpcMain(win: BrowserWindow | null,store: Store<TypedElectronSt
  * 处理其他事件
  */
 function initOtherIpcMain(win: BrowserWindow | null) {
+  let lyricOffset: IpcChannelsParams[IpcChannels.SyncLyricOffset] | undefined
+  on(IpcChannels.SyncLyricOffset, (event, value) => {
+    if (event.sender !== win?.webContents) return
+    lyricOffset = value
+    lyricWin?.win?.webContents.send(IpcChannels.SyncLyricOffset, value)
+  })
   /**
    * 清除API缓存（不含音频缓存 —— 音频由 ClearAudioCache 连同磁盘文件一起管理，
    * 避免"清了表、留下孤儿文件"）
@@ -211,6 +217,10 @@ function initOtherIpcMain(win: BrowserWindow | null) {
     }
     // win cant be null
     lyricWin = new LyricsWindow(win as BrowserWindow)
+    const contents = lyricWin.win?.webContents
+    contents?.on('did-finish-load', () => {
+      if (lyricOffset) contents.send(IpcChannels.SyncLyricOffset, lyricOffset)
+    })
     return true
   })
 

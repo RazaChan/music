@@ -13,11 +13,35 @@ import { trackSelection } from '@/web/states/trackSelection'
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import toast from 'react-hot-toast'
-import React, { useMemo } from 'react'
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useSnapshot } from 'valtio'
+import type { StateSnapshot, VirtuosoHandle } from 'react-virtuoso'
+import Icon from '@/web/components/Icon'
 
-const Playlist = () => {
-  const id = Number(useParams().id)
+const normalizeFindText = (text: string) => text.normalize('NFKC').toLowerCase().trim()
+
+const Playlist = ({ id }: { id: number }) => {
   const { t } = useTranslation()
+  const [query, setQuery] = useState('')
+  const term = normalizeFindText(query)
+  const { active: selecting } = useSnapshot(trackSelection)
+  const input = useRef<HTMLInputElement>(null)
+  const viewport = useRef<VirtuosoHandle>(null)
+  const savedViewport = useRef<StateSnapshot>(undefined)
+  const updateQuery = (value: string) => {
+    if (!term && normalizeFindText(value)) {
+      viewport.current?.getState(snapshot => { savedViewport.current = snapshot })
+    }
+    setQuery(value)
+  }
+  useLayoutEffect(() => {
+    if (selecting && query) {
+      setQuery('')
+      return
+    }
+    if (term) viewport.current?.scrollTo({ top: 0 })
+  }, [term, selecting, query])
+
   const queryClient = useQueryClient()
   const { data: user } = useUser()
   const { data, isPlaceholderData, isFetching } = usePlaylist({ id })
@@ -27,7 +51,7 @@ const Playlist = () => {
   // Metadata is independent of order. Keep one track query when the same songs move.
   const metadataIds = useMemo(() => [...ids].sort((a, b) => a - b), [ids])
 
-  const { data: playlistTracks } = useTracks({
+  const { data: playlistTracks, isFetching: fetchingTracks } = useTracks({
     ids: metadataIds,
   })
 
@@ -71,7 +95,17 @@ const Playlist = () => {
     })
   }, [detailTracks, ids, pendingIds, songDetails])
 
-  const canReorder = playlist?.id === id &&
+  const visibleTracks = useMemo(() => {
+    if (!term) return tracks
+    const words = term.split(/\s+/)
+    return tracks?.filter(track => {
+      const fields = [track.name ?? '', ...(track.ar ?? []).map(artist => artist?.name ?? '')].map(normalizeFindText)
+      return words.every(word => fields.some(field => field.includes(word)))
+    })
+  }, [term, tracks])
+  const incompleteResults = ids.length > (tracks?.length ?? 0)
+
+  const canReorder = !term && playlist?.id === id &&
     !!user?.account?.id && user.account.id === playlist.creator?.userId &&
     !isPlaceholderData && !!trackIds && ids.length === playlist.trackCount &&
     new Set(ids).size === ids.length && (tracks?.length ?? 0) > 1
@@ -88,11 +122,61 @@ const Playlist = () => {
     <PageTransition>
       <div className='h-full'>
         <TrackList
-          Header={ Header }
-          tracks={tracks}
+          Header={term ? undefined : Header}
+          tracks={visibleTracks}
           onPlay={trackID => { void player.playPlaylist(playlist?.id, trackID) }}
           onReorder={canReorder ? reorderTrack : undefined}
           savingOrder={canReorder && (savingOrder || isFetching)}
+          filtering={!!term}
+          viewportRef={viewport}
+          restoreViewport={savedViewport.current}
+          toolbar={
+            <div className='mb-3 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2'>
+              <div className='flex w-full max-w-xs items-center gap-2 rounded-12 bg-black/5 px-3 dark:bg-white/10'>
+                <Icon name='search' className='h-4 w-4 shrink-0 opacity-60' />
+                <input
+                  ref={input}
+                  type='text'
+                  inputMode='search'
+                  aria-label={t('playlist.find-in-playlist')}
+                  placeholder={t('playlist.find-in-playlist')}
+                  value={query}
+                  disabled={selecting || isPlaceholderData || !tracks?.length}
+                  onChange={event => updateQuery(event.target.value)}
+                  onKeyDown={event => {
+                    if (event.key !== 'Escape' || event.nativeEvent.isComposing || !query) return
+                    event.preventDefault()
+                    event.stopPropagation()
+                    updateQuery('')
+                  }}
+                  className='min-w-0 flex-1 bg-transparent py-2 text-sm disabled:opacity-50'
+                />
+                {!!query && (
+                  <button
+                    type='button'
+                    aria-label={t('playlist.clear-find')}
+                    onClick={() => {
+                      updateQuery('')
+                      input.current?.focus()
+                    }}
+                    className='rounded-full p-1.5 hover:bg-black/10 dark:hover:bg-white/10'
+                  >
+                    <Icon name='x' className='h-4 w-4' />
+                  </button>
+                )}
+              </div>
+              {!!term && (
+                <span role='status' className='text-sm text-black/60 dark:text-white/60'>
+                  {incompleteResults && fetchingTracks && !visibleTracks?.length
+                    ? t('playlist.find-loading')
+                    : t(visibleTracks?.length ? 'playlist.find-results' : 'playlist.find-empty',
+                      { count: visibleTracks?.length ?? 0 })}
+                  {incompleteResults && (!fetchingTracks || !!visibleTracks?.length) &&
+                    ` · ${t(fetchingTracks ? 'playlist.find-loading' : 'playlist.find-partial')}`}
+                </span>
+              )}
+            </div>
+          }
           className='z-10 mt-10'
         />
       </div>
@@ -100,6 +184,9 @@ const Playlist = () => {
   )
 }
 
-const PlaylistMemo = React.memo(Playlist)
+const PlaylistMemo = React.memo(() => {
+  const id = Number(useParams().id)
+  return <Playlist key={id} id={id} />
+})
 PlaylistMemo.displayName = "Playlist"
 export default PlaylistMemo

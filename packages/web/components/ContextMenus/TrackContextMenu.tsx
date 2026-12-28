@@ -175,7 +175,7 @@ const TrackContextMenu = () => {
               ],
             },
             // 多选模式（批量操作）：歌单详情页内可用
-            ...(currentPlaylistId
+            ...(currentPlaylistId && !options?.disableMultiSelect
               ? [
                   {
                     type: 'item' as const,

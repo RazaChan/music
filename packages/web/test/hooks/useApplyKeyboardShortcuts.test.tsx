@@ -49,6 +49,10 @@ function Harness() {
       <select aria-label='theme'>
         <option value='dark'>Dark</option>
       </select>
+      <details>
+        <summary>Lyric timing</summary>
+        <div>Options</div>
+      </details>
     </div>
   )
 }
@@ -60,6 +64,16 @@ describe('useApplyKeyboardShortcuts', () => {
     sw.focus()
     const ev = new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true })
     sw.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(false)
+    expect(mocks.playOrPause).not.toHaveBeenCalled()
+  })
+
+  it('焦点在 Summary（如歌词校准菜单触发器）上按 Space：不拦截默认行为、不触发全局播放', () => {
+    render(<Harness />)
+    const summary = screen.getByText('Lyric timing')
+    summary.focus()
+    const ev = new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true })
+    summary.dispatchEvent(ev)
     expect(ev.defaultPrevented).toBe(false)
     expect(mocks.playOrPause).not.toHaveBeenCalled()
   })

@@ -13,6 +13,7 @@ import uiStates from '@/web/states/uiStates'
 import { ease } from '@/web/utils/const'
 import ArtistInline from './ArtistsInLine'
 import { useNavigate, useParams } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 
 const LikeButton = () => {
   const { track } = useSnapshot(player)
@@ -41,7 +42,11 @@ const PlayerMobile = ({
   ipcPrev?: () => void
   ipcNext?: () => void
 }) => {
-  const { track, state } = useSnapshot(player)
+  const { track, state, stoppedOnPlaybackFailure } = useSnapshot(player)
+  const { t } = useTranslation()
+  const playbackLabel = stoppedOnPlaybackFailure
+    ? t('common.retry-playback')
+    : t(state === 'playing' ? 'player.pause' : 'player.play')
   const bgColor = useCoverColor(track?.al?.picUrl ?? '')
   const [locked, setLocked] = useState(false)
   useLockBodyScroll(locked)
@@ -123,14 +128,18 @@ const PlayerMobile = ({
           className='flex h-full grow items-center '
         >
           <div className='shrink-0'>
-            <div className='line-clamp-1 text-14 font-bold text-white'>{track?.name}</div>
+            <div className='line-clamp-1 text-14 font-bold text-white'>
+              {track?.name}
+            </div>
             <div className='mt-2 h-px w-2/5 bg-black/10 dark:bg-white/10'></div>
             <div className='line-clamp-1 mt-1 text-12 font-bold text-white/60'>
-              <ArtistInline
-                artists={track?.ar || []}
-                className='text-black/30 dark:text-white/30'
-                hoverClassName='hover:text-black/50 dark:hover:text-white/70 transition-colors duration-400'
-              />
+              {stoppedOnPlaybackFailure ? t('common.playback-failed') : (
+                <ArtistInline
+                  artists={track?.ar || []}
+                  className='text-black/30 dark:text-white/30'
+                  hoverClassName='hover:text-black/50 dark:hover:text-white/70 transition-colors duration-400'
+                />
+              )}
             </div>
           </div>
           <div className='h-full grow'></div>
@@ -159,15 +168,18 @@ const PlayerMobile = ({
 
       {/* Play or pause */}
       <button
-        onClick={
-          () => {
-            playOrPause!()
-          }
-          // () => player.playOrPause()
-        }
+        onClick={() => {
+          if (stoppedOnPlaybackFailure) player.retryFailedTrack(player.trackID)
+          else playOrPause?.()
+        }}
+        aria-label={playbackLabel}
+        title={playbackLabel}
         className='ml-2.5 flex items-center justify-center rounded-full bg-white/20 p-2.5'
       >
-        <Icon name={state === 'playing' ? 'pause' : 'play'} className='h-6 w-6 text-white/80' />
+        <Icon
+          name={stoppedOnPlaybackFailure ? 'refresh' : state === 'playing' ? 'pause' : 'play'}
+          className='h-6 w-6 text-white/80'
+        />
       </button>
     </div>
   )

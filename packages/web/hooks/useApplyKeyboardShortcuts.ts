@@ -93,7 +93,7 @@ const useApplyKeyboardShortcuts = () => {
       if (
         target.isContentEditable ||
         target.closest(
-          'input, textarea, select, button, [role="switch"], [role="slider"], [role="tab"], [role="dialog"]'
+          'input, textarea, select, button, summary, [role="switch"], [role="slider"], [role="tab"], [role="dialog"]'
         )
       ) {
         return

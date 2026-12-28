@@ -29,7 +29,7 @@ import BreathingBackground from '@/web/components/BreathingBackground'
 const Layout = () => {
   const playerSnapshot = useSnapshot(player)
   const { fullscreen } = useSnapshot(uiStates)
-  const showPlayer = !!playerSnapshot.track
+  const showPlayer = !!playerSnapshot.track || playerSnapshot.stoppedOnPlaybackFailure
   const { showBackgroundImage, theme, enableBreathingEffect } = useSnapshot(settings)
 
   // Background cover: resized (the raw picUrl is often 1-3 MB) and

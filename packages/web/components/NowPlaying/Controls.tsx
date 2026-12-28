@@ -35,7 +35,12 @@ const LikeButton = () => {
 
 const Controls = () => {
   
-  const { state, track } = useSnapshot(player)
+  const { state, track, stoppedOnPlaybackFailure } = useSnapshot(player)
+  const { t } = useTranslation()
+  const showPause = state === PlayerState.Playing || state === PlayerState.Loading
+  const playbackLabel = stoppedOnPlaybackFailure
+    ? t('common.retry-playback')
+    : t(showPause ? 'player.pause' : 'player.play')
   const { minimizePlayer: mini } = useSnapshot(persistedUiStates)
   const { showDeskttopLyrics, showDevices } = useSnapshot(persistedUiStates)
 
@@ -109,15 +114,19 @@ const Controls = () => {
                 layout='position'
                 animate={{ rotate: mini ? 90 : 0 }}
                 onClick={() => {
+                  if (stoppedOnPlaybackFailure) {
+                    player.retryFailedTrack(player.trackID)
+                    return
+                  }
                   track && player.playOrPause()
                   window.ipcRenderer?.send(IpcChannels.Pause)
                 }}
+                aria-label={playbackLabel}
+                title={playbackLabel}
                 className='rounded-full bg-black/10 p-2.5 transition-colors duration-400 dark:bg-white/10 hover:dark:bg-white/20'
               >
                 <Icon
-                  name={
-                    [PlayerState.Playing, PlayerState.Loading].includes(state) ? 'pause' : 'play'
-                  }
+                  name={stoppedOnPlaybackFailure ? 'refresh' : showPause ? 'pause' : 'play'}
                   className='h-6 w-6 '
                 />
               </motion.button>

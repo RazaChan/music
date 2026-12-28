@@ -159,6 +159,7 @@ const Track = memo(
     index,
     isPlaying,
     isPlayingState,
+    failed,
   }: {
     track?: Track
     index: number
@@ -167,7 +168,9 @@ const Track = memo(
     // (controls the Wave animation). Other rows receive `false` and
     // never re-render when global player state flips.
     isPlayingState: boolean
+    failed: boolean
   }) => {
+    const { t } = useTranslation()
     return (
       <div
         className={cx(
@@ -200,12 +203,26 @@ const Track = memo(
             {track?.name}
           </div>
           <div className='line-clamp-1 mt-1 text-14 font-bold text-black/80  dark:text-white/80'>
-            {track?.ar.map(a => a.name).join(', ')}
+            {failed ? t('common.playback-failed') : track?.ar.map(a => a.name).join(', ')}
           </div>
         </div>
 
         {/* Wave icon */}
-        {isPlaying ? (
+        {failed && track ? (
+          <button
+            type='button'
+            className='shrink-0 rounded-full p-2 hover:bg-black/10 dark:hover:bg-white/10'
+            aria-label={`${t('common.retry-playback')}: ${track.name}`}
+            title={t('common.retry-playback')}
+            onKeyDown={event => event.stopPropagation()}
+            onClick={event => {
+              event.stopPropagation()
+              player.retryFailedTrack(track.id)
+            }}
+          >
+            <Icon name='refresh' className='h-5 w-5' />
+          </button>
+        ) : isPlaying ? (
           <Wave playing={isPlayingState} />
         ) : (
           <div className='text-accent-color-500 text-16 font-medium dark:text-neutral-200'>
@@ -221,7 +238,7 @@ Track.displayName = 'PlayingNextTrack'
 const TrackList = ({ className }: { className?: string }) => {
   // Subscribe only to the fields we actually render — never to player.progress,
   // which ticks ~12×/s and would re-render the entire virtualized list.
-  const { trackList, trackIndex, state, fmTrackList, mode } = useSnapshot(player)
+  const { trackList, trackIndex, state, fmTrackList, mode, failedTrackIDs } = useSnapshot(player)
   const trackMode = mode == Mode.TrackList
   const { data: tracksRaw } = useTracks({ ids: trackMode ? trackList : fmTrackList })
   // Stable identity: useTracks returns a new wrapper every render, but the
@@ -259,9 +276,10 @@ const TrackList = ({ className }: { className?: string }) => {
         index={index}
         isPlaying={index === playingIndex}
         isPlayingState={index === playingIndex && isPlayingState}
+        failed={trackMode && !!track && failedTrackIDs.includes(track.id)}
       />
     ),
-    [playingIndex, isPlayingState]
+    [playingIndex, isPlayingState, trackMode, failedTrackIDs]
   )
 
   return (
