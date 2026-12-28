@@ -1062,3 +1062,41 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 - 真实「退出登录」会在网易服务端注销会话，保存的 QA 登录 profile 用后即失效，需重新扫码。
 - Windows 重打目录偶发 `EPERM rename`（杀软/索引器短暂占目录），换新输出目录（如 `release/rc3`）即可；仅改 web 时可用 `@electron/asar` extract → 替换 `web/` → pack 秒级热替换。
 
+## 48. 方向 A（2026-12-11）—— 音质 / 缓存 / 下载与 Web 回归验收（RC4 → RC5，`1cc07f3`）
+
+### 验收结果
+- **清单 §4**：音质切换（进度保持、播放不中断、徽标如实上报）、缓存分档与回退、断网重播、缓存占用显示与清除、真实曲目下载与重启后资源管理器定位全部通过。
+- **清单 §10（3/3 完成）**：生产 Web 主流程无回归；Web 设置页不渲染桌面专属缓存区块；未登录 My 页登录引导 + 登录弹窗自动弹出且可正常关闭。
+- **设计确认（非缺陷）**：`audio.ts` 的 `findAudio(id, level) ?? findBestAudio(id)` 在请求未缓存档位时会复用该曲已缓存的最高码率文件（§13「本地播放更高音质无害」），徽标如实显示实际码率。
+
+### `1cc07f3` 修复的四处问题
+1. **断网时已缓存曲目卡死 Loading（`web/api/hooks/useTracks.ts`）**：`fetchAudioSourceWithReactQuery`（`staleTime: 0`）默认 `networkMode: 'online'`，浏览器 `offline` 时 React Query 直接 paused，连本地 `127.0.0.1` 的缓存路由都不请求。为 `fetchAudioSourceWithReactQuery` / `fetchTracksWithReactQuery` / `useTracks` 设置 `networkMode: 'always'`（新增 `useTracks.offline.test.ts`）。
+2. **打包后音频缓存占用恒为 `0 B`（`desktop/main/ipcMain.ts`）**：esbuild 将 `fast-folder-size` 内联后 `__dirname` 变为 `app.asarmain`，尝试执行 `app.asarmainindu.exe`（Windows 无法运行 asar 内 exe）。改为纯 Node `getDirectorySize`（`desktop/main/utils/dirSize.ts` + 3 单测），并移除 `fast-folder-size` 依赖及其 `du.exe` 安装包负担；RC4 实测正确显示 14.8 MB / 11.8 MB 并清零。
+3. **缓存音质元数据与播放响应不一致 + 冗余取流（`web/utils/player.ts`）**：删除 `_cacheAudio` 二次请求 `/song/url`，改为在 `howler.once('load')` 直接用本次播放响应的 `quality.br / quality.level` 落盘，并补 `_howler === howler` 过期实例守卫（新增 `player.quality.test.ts` 用例）。
+4. **矛盾音质徽标（`NowPlaying/Info.tsx`）**：旧缓存或上游回报 `level='exhigh'` 但实际 `br=128000` 时，不再显示「320K · 128kbps」，只显示真实码率（新增 `NowPlayingQuality.test.tsx`）。
+
+### 门禁与经验
+- 三端单测 **210 项全绿**（Web 157 / Desktop 41 / Server 12），三端 `tsc` 0 error。
+- **CDP 断网模拟的坑**：`Network.emulateNetworkConditions({ offline: true })` 会连 `127.0.0.1` 回环请求一起阻断，不等于真实拔网线。验证桌面端离线缓存播放应只拦截非 localhost 外部请求，并用 `navigator.onLine=false` + `offline` 事件驱动 UI 与 React Query 离线态。
+
+## 49. 新一轮前三项特性合流与验收加固（2026-12-28）
+
+从并行 worktree `agents/fca94192-65db-45df-bf3e-c38cf1053433` 审查并合流 2026-12-11 产品路线前 3 项特性到 `personal/razachan`（保留本分支 RC5 验收文档更新，合并路线图进展）：
+
+### 合流内容
+1. **播放失败恢复**：`player.ts` 增加 `_audioAttempt` 竞态隔离、`failedTrackIDs`、`stoppedOnPlaybackFailure` 与 `retryFailedTrack()`；桌面 `Controls` 与移动 `PlayerMobile` 停播时复用播放按钮为重试入口；共享队列 `PlayingNext` 在已跳过曲目行显示「未能播放」与单曲重试按钮；`Layout`/`LayoutMobile` 在停播无元数据场景下保持播放器可见。
+2. **歌单内查找**：`Playlist.tsx` 增加按歌名与歌手（NFKC + 多词）筛选的查找栏，复用完整曲目元数据、保持原歌单播放上下文、筛选态禁用排序与多选、清空/Esc 恢复原虚拟列表滚动位置；路由切换歌单时通过 `key={id}` 自动重置状态。
+3. **单曲歌词校准**：新增 `LyricTimingMenu`、`states/lyricOffsets.ts`、`utils/lyricTiming.ts` 与 `IpcChannels.SyncLyricOffset`（三处契约同步 + 主进程校验 `win.webContents` 并在歌词窗 `did-finish-load` 时补发）；主歌词页与桌面歌词窗共享偏移规则、暂停时即时重绘逐行与逐词填充、双击歌词按反推音频时间定位；仅对网易云原版录音（含已识别的 `netease` 桌面缓存）开放校准。
+
+### 审查发现并已顺手加固的四处问题
+1. **键盘快捷键拦截 `<summary>`（`useApplyKeyboardShortcuts.ts`）**：`LyricTimingMenu` 使用 `<details><summary>`，全局快捷键白名单此前漏了 `summary`，焦点在菜单按钮按 Space 会被 `playPause` 劫持。已补入 `summary` 并新增回归单测。
+2. **删除已失败的当前曲目残留停播态（`player.ts`）**：`deleteFromPlaylist()` 删除当前失败曲目且队空/首尾无邻曲时，`stoppedOnPlaybackFailure` 会因 `prevTrack/nextTrack` 早退而永久卡在 `true`。已在删当前曲目时清除该标记并在队空时重置 `_track` 并暂停，新增单测锁定。
+3. **歌单内查找空元数据容错（`Playlist.tsx`）**：过滤字段补 `track.name ?? ''` 与 `(track.ar ?? []).map(a => a?.name ?? '')` 防御。
+4. **新增测试 Lint 违规（`PlaylistFind.test.tsx`）**：匿名 mock 函数内调 `useImperativeHandle` 触发 `react-hooks/rules-of-hooks`，改为命名组件 `MockTrackListVirtual`，所有新增与改动文件实现**零新增 ESLint 错误**。
+
+### 门禁与验证
+- 三端单测 **219 项全绿**（Web 26 文件 / 166 用例 + Desktop 7 文件 / 41 用例 + Server 3 文件 / 12 用例）。
+- 三端类型检查全部 **0 error**（web / desktop / server）。
+- 新增与改动文件 ESLint **零新增错误**，Vite 生产构建通过。
+- **待人工/桌面真机验证**：桌面歌词窗实时偏移同步与暂停重绘手感、长歌单查找滚动恢复与播放、断网/失败队列重试交互；并行 worktree `fca94192` 已合流并清理。
+
