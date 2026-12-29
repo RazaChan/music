@@ -112,4 +112,28 @@ describe('已下载记录（持久化）', () => {
     expect(downloaded.items).toEqual([])
     expect(JSON.parse(localStorage.getItem('downloadedItems') || '["x"]')).toEqual([])
   })
+
+  it('持久化离线播放所需的曲目元数据与音质', async () => {
+    const { recordDownloadedItem, clearDownloadedItems, downloaded } =
+      await import('@/web/states/downloads')
+    clearDownloadedItems()
+    const track = {
+      name: 'B',
+      artists: ['A'],
+      album: 'C',
+      coverUrl: 'https://p1.music.126.net/cover.jpg',
+      durationMs: 1234,
+      quality: { level: 'exhigh', br: 320000, source: 'netease' },
+    }
+    recordDownloadedItem({
+      id: 3,
+      title: 'A - B',
+      filename: 'A - B.mp3',
+      savedPath: '/dl/A - B.mp3',
+      track,
+    })
+    expect(downloaded.items[0].track).toEqual(track)
+    const persisted = JSON.parse(localStorage.getItem('downloadedItems') || '[]')
+    expect(persisted[0].track).toEqual(track)
+  })
 })

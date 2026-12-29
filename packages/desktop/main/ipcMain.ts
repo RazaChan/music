@@ -4,6 +4,7 @@ import store from './store'
 import { IpcChannels, IpcChannelsParams } from '@/shared/IpcChannels'
 import cache from './cache'
 import { cancelAudioDownload, downloadAudioToDisk, getDownloadsDir, setDownloadsDir } from './downloader'
+import downloadedAudioRegistry from './utils/downloadedAudioRegistry'
 import log from './log'
 import Store from 'electron-store'
 import { TypedElectronStore } from './store'
@@ -334,6 +335,10 @@ function initOtherIpcMain(win: BrowserWindow | null) {
    */
   handle(IpcChannels.DownloadAudioToDisk, (e, params) => {
     return downloadAudioToDisk(win, params)
+  })
+
+  handle(IpcChannels.PrepareDownloadedAudio, (e, { id, savedPath }) => {
+    return downloadedAudioRegistry.prepare(id, savedPath)
   })
 
   // 自定义下载目录（设置页「下载目录」；仅桌面端，web 端下载走浏览器保存对话框）

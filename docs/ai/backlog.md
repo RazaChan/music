@@ -1100,3 +1100,30 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 - 新增与改动文件 ESLint **零新增错误**，Vite 生产构建通过。
 - **待人工/桌面真机验证**：桌面歌词窗实时偏移同步与暂停重绘手感、长歌单查找滚动恢复与播放、断网/失败队列重试交互；并行 worktree `fca94192` 已合流并清理。
 
+## 50. 路线图第 4 项：桌面从「已下载」直接离线播放（2026-12-28）
+
+### 实现内容
+- **桌面端文件登记与流式路由**：新增 `desktop/main/utils/downloadedAudioRegistry.ts`，仅登记显式下载记录传入的绝对音频路径，校验正整数 id、音频扩展名（mp3/flac/m4a/ogg/opus/aac/wav/webm）、文件存在、常规文件且非空；新增 `desktop/main/appServer/routes/downloadedAudio.ts` 提供 `GET /r3playx/downloaded/:file`，支持 200/206/416、Range、正确 Audio Content-Type 与流读取，未登记/扩展名不匹配/文件已删除返回 404。
+- **IPC 契约**：`shared/IpcChannels.ts` 新增 `PrepareDownloadedAudio`（Params `{ id, savedPath }`，Returns `{ ok: true, extension } | { ok: false, reason: 'missing' | 'invalid' }`），`desktop/main/ipcMain.ts` 连接 registry。
+- **Web 元数据持久化**：`states/downloads.ts` 的 `DownloadedItem` 增加可选 `track` 元数据（name/artists/album/coverUrl/durationMs/quality），旧记录仍按 `title` 回退；`utils/download.ts` 下载完成时写入完整曲目元数据与推断来源/码率/档位；`utils/downloadedPlayback.ts` 负责从记录构建本地 Track、音质与回退解析。
+- **播放链路**：新增 `api/downloadedAudio.ts` 调用 IPC 构造本地 URL；`utils/player.ts` 新增 `playbackSource: 'online' | 'downloaded'`、`playDownloaded(id)`、下载队列切歌、缺失文件提示与重试，下载模式完全不请求在线曲目/音源且跳过 `cacheAudio`；`utils/playerState.ts` 白名单持久化恢复 `playbackSource`，离线冷启动静默恢复本地曲目。
+- **离线队列**：`PlayingNext.tsx` 在下载来源下关闭 `useTracks` 在线查询，改用本地持久化元数据构建队列（`buildDownloadedQueueTracks`）；修复真机验收中发现的离线队列仍请求在线曲目详情问题。
+- **入口与展示**：`Topbar/DownloadsButton.tsx` 在桌面端为已下载记录显示播放按钮（Web 端不显示）；`NowPlaying/Info.tsx` 音质徽标增加「已下载」标记且无档位时不误报替代音源；中英文新增 `downloads.play`、`downloads.file-missing`、`downloads.file-invalid`。
+
+### 边界与语义
+- 只处理本应用显式下载文件；自动播放缓存不算下载，不扫描下载目录/磁盘，不向 Web 承诺本地文件库。
+- 每条记录按 `savedPath` 绝对路径播放，切换默认下载目录不影响旧文件；文件缺失/无效时明确 toast 并保持可重试，不回退在线请求。
+- 已下载队列保持本地来源，切回普通歌单/FM 恢复 online 源；下载文件的音质与来源持久化以支持音质展示与歌词校准门控。
+
+### 测试与门禁
+- 新增桌面测试：`test/downloadedAudioRegistry.test.ts`（6 用例）、`test/downloadedAudioRoute.test.ts`（Range/Content-Type/400/404/删除后失效）。
+- 新增 Web 测试：`test/utils/downloadedPlayback.test.ts`、`test/utils/player.downloaded.test.ts`、`test/utils/download.test.ts`；补充 `downloads.test.ts`、`playerState.test.ts`、`NowPlayingQuality.test.tsx`。
+- 结果（2026-12-28 复跑）：Web 29 文件 / 184 用例、Desktop 9 文件 / 50 用例通过；web/desktop `test:types` 0 error；Web 生产构建通过（含既有 chunk 体积提示）。ESLint 改动范围仅剩历史既有错误（ipcMain/IpcChannels/Info/player 既有问题），新增文件与新增代码零新增错误。
+- **Windows 桌面真机验收通过（2026-12-28）**：对 electron-builder `win-unpacked/R3PLAYX.exe` 使用独立 `--user-data-dir` 与远程调试执行验收脚本，全部 10 项通过：
+  - 真实 UI 下载一首歌曲，文件落盘（约 9.6 MB mp3）、记录含完整 track 元数据与 `exhigh` 档位/码率/来源，未写入 `audio_cache`。
+  - 关闭应用后把 `config.json` 的 `downloadsDir` 改为新目录，断网/拦截外部与 `/netease` 请求后冷启动；默认目录已切换，旧绝对路径记录仍保留并可播。
+  - 点击下载面板播放按钮，Howler 从本地 `/r3playx/downloaded/<id>.mp3` 实际播放超过 1.2 秒，音质徽标显示「已下载」；期间无 `/song/url`、无针对已下载曲目的 `/song/detail` 请求、无自动缓存写入。
+  - 真实打包服务上验证本地音频路由：Range 返回 206（100 bytes、`audio/mpeg`、正确 `Content-Range`/`Accept-Ranges`），未登记 id 与错误扩展名 404，非法文件名 400。
+  - 移走已下载文件后离线冷启动点击播放，显示「已下载文件已被移动或删除」且不播放、不回退在线查询；恢复文件后再次点击播放按钮可重新本地播放。
+- 真机验收中发现并修复：离线冷启动点击已下载播放后，`PlayingNext` 仍调用 `useTracks` 请求在线曲目详情；现下载来源下禁用在线查询并用本地持久化元数据构建队列。
+

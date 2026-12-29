@@ -45,6 +45,7 @@ export const enum IpcChannels {
   GetAudioCacheSize = 'GetAudioCacheSize',
   ClearAudioCache = 'ClearAudioCache',
   DownloadAudioToDisk = 'DownloadAudioToDisk',
+  PrepareDownloadedAudio = 'PrepareDownloadedAudio',
   CancelAudioDownload = 'CancelAudioDownload',
   AudioDownloadProgress = 'AudioDownloadProgress',
   ShowItemInFolder = 'ShowItemInFolder',
@@ -130,6 +131,10 @@ export interface IpcChannelsParams {
     url: string
     filename: string
   }
+  [IpcChannels.PrepareDownloadedAudio]: {
+    id: number
+    savedPath: string
+  }
   [IpcChannels.CancelAudioDownload]: {
     id: number
   }
@@ -211,6 +216,9 @@ export interface IpcChannelsReturns {
   [IpcChannels.DownloadAudioToDisk]: {
     path: string
   }
+  [IpcChannels.PrepareDownloadedAudio]:
+    | { ok: true; extension: string }
+    | { ok: false; reason: 'missing' | 'invalid' }
   [IpcChannels.CancelAudioDownload]: void
   [IpcChannels.AudioDownloadProgress]: {
     id: number

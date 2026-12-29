@@ -243,6 +243,9 @@
     "open-folder-failed": "无法打开下载目录",
     "clear-finished": "清空已完成",
     "downloaded-section": "已下载",
+    "play": "播放",
+    "file-missing": "已下载文件已被移动或删除",
+    "file-invalid": "无法播放已下载文件",
     "clear-list": "清空列表",
     "remove-record": "从列表移除"
   },

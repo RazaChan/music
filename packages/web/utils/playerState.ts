@@ -10,7 +10,7 @@
  * 版本字段形状一致，未来版本也按已知字段尽力恢复。
  */
 import { RepeatMode } from '@/shared/playerDataTypes'
-import type { Mode, TrackListSourceType } from './player'
+import type { Mode, PlaybackSource, TrackListSourceType } from './player'
 
 export const PLAYER_STATE_VERSION = 1
 
@@ -27,6 +27,7 @@ export interface SanitizedPlayerState {
   fmTrackList?: number[]
   shuffle?: boolean
   fmTrack?: Track
+  playbackSource?: PlaybackSource
 }
 
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
@@ -41,6 +42,8 @@ const isRepeatMode = (v: unknown): v is RepeatMode =>
   typeof v === 'string' && REPEAT_MODES.includes(v)
 
 const isMode = (v: unknown): v is Mode => v === 'trackList' || v === 'fm'
+const isPlaybackSource = (v: unknown): v is PlaybackSource =>
+  v === 'online' || v === 'downloaded'
 
 const isTrackListSource = (v: unknown): v is { type: TrackListSourceType; id: number } =>
   typeof v === 'object' &&
@@ -67,6 +70,7 @@ export function sanitizePlayerState(raw: unknown): SanitizedPlayerState {
   if (isTrackIDArray(p.fmTrackList)) out.fmTrackList = p.fmTrackList
   if (typeof p.shuffle === 'boolean') out.shuffle = p.shuffle
   if (isTrackLike(p.fmTrack)) out.fmTrack = p.fmTrack
+  if (isPlaybackSource(p.playbackSource)) out.playbackSource = p.playbackSource
 
   return out
 }

@@ -20,8 +20,33 @@ import { isLyricsWindow } from './isLyricsWindow'
 import { isOriginalLyricRecording } from './lyricTiming'
 import { PLAYER_STATE_VERSION, sanitizePlayerState } from './playerState'
 import settings from '@/web/states/settings'
+import { downloaded } from '@/web/states/downloads'
+import type { DownloadedItem } from '@/web/states/downloads'
+import { buildTrackFromDownloaded, getDownloadedQuality } from './downloadedPlayback'
+import { resolveDownloadedAudioUrl } from '@/web/api/downloadedAudio'
+import type { DownloadedAudioError } from '@/web/api/downloadedAudio'
+import i18n from '@/web/i18n/i18n'
 
 type TrackID = number
+export type PlaybackSource = 'online' | 'downloaded'
+
+type AudioQuality = {
+  level: string | null
+  br: number | null
+  source: string | null
+  fromCache: boolean
+  fromDownloaded?: boolean
+}
+
+type AudioSourceResult = {
+  audio: string | null
+  id: TrackID
+  quality: AudioQuality | null
+  downloadError?: DownloadedAudioError
+}
+
+const findDownloadedItem = (id: TrackID): DownloadedItem | undefined =>
+  downloaded.items.find(item => item.id === id)
 export enum TrackListSourceType {
   Album = 'album',
   Playlist = 'playlist',
@@ -57,6 +82,8 @@ export class Player {
 
   state: State = State.Initializing
   mode: Mode = Mode.TrackList
+  /** 当前队列来源：在线曲目列表，或显式下载记录 */
+  playbackSource: PlaybackSource = 'online'
   trackList: TrackID[] = []
   originTrackList: TrackID[] = []
   trackListSource: TrackListSource | null = null
@@ -64,12 +91,7 @@ export class Player {
   shuffle: boolean = false
   fmTrack: Track | null = null
   /** 当前曲目音源的实际音质信息（level 为上游/缓存回报的真实档位，可能因权益降级） */
-  audioQuality: {
-    level: string | null
-    br: number | null
-    source: string | null
-    fromCache: boolean
-  } | null = null
+  audioQuality: AudioQuality | null = null
   /** 持久化数据版本标记，随 JSON.stringify(player) 一起写入 localStorage */
   __v: number = PLAYER_STATE_VERSION
 
@@ -113,6 +135,7 @@ export class Player {
     if (restored.fmTrackList !== undefined) this.fmTrackList = restored.fmTrackList
     if (restored.shuffle !== undefined) this.shuffle = restored.shuffle
     if (restored.fmTrack !== undefined) this.fmTrack = restored.fmTrack
+    if (restored.playbackSource !== undefined) this.playbackSource = restored.playbackSource
 
     this.state = State.Ready
     // The desktop-lyrics window is a read-only consumer of player state
@@ -361,7 +384,19 @@ export class Player {
    * Fetch track audio source url from Netease
    * @param {TrackID} trackID
    */
-  private async _fetchAudioSource(trackID: TrackID) {
+  private async _fetchAudioSource(trackID: TrackID): Promise<AudioSourceResult> {
+    if (this.playbackSource === 'downloaded') {
+      const item = findDownloadedItem(trackID)
+      if (!item) {
+        return { audio: null, id: trackID, quality: null, downloadError: 'missing' }
+      }
+      const resolved = await resolveDownloadedAudioUrl(item)
+      if ('url' in resolved) {
+        return { audio: resolved.url, id: trackID, quality: getDownloadedQuality(item) }
+      }
+      return { audio: null, id: trackID, quality: null, downloadError: resolved.error }
+    }
+
     try {
       // 按用户设置的音质档位请求；queryKey 含 params（含 level），切档位不会命中旧缓存
       const response = await fetchAudioSourceWithReactQuery({
@@ -406,13 +441,22 @@ export class Player {
     if (!id) return
     const attempt = this._audioAttempt
     this.state = State.Loading
-    // fetch 抛错（网络/上游 500）与返回空同样处理 —— 本方法常被
-    // fire-and-forget 调用，未捕获的 rejection 会变成全局未处理异常
     let track: Track | null = null
-    try {
-      track = await this._fetchTrack(id)
-    } catch {
-      track = null
+    if (this.playbackSource === 'downloaded') {
+      const item = findDownloadedItem(id)
+      if (!item) {
+        this._handleDownloadedPlaybackFailure(id, 'missing')
+        return
+      }
+      track = buildTrackFromDownloaded(item)
+    } else {
+      // fetch 抛错（网络/上游 500）与返回空同样处理 —— 本方法常被
+      // fire-and-forget 调用，未捕获的 rejection 会变成全局未处理异常
+      try {
+        track = await this._fetchTrack(id)
+      } catch {
+        track = null
+      }
     }
     // 慢元数据返回时曲目已切走：不覆盖当前曲目，也不拉取旧音源
     if (this.trackID !== id || this._audioAttempt !== attempt) return
@@ -439,11 +483,15 @@ export class Player {
     const attempt = ++this._audioAttempt
     // 恢复期的 pendingSeek 拥有进度值，不能清零（见 init）
     if (this._pendingSeek === null) this._progress = 0
-    const { audio, id, quality } = await this._fetchAudioSource(this.trackID)
+    const { audio, id, quality, downloadError } = await this._fetchAudioSource(this.trackID)
 
     // 过期响应：用户已经切到别的歌了
     if (this.trackID !== id || this._audioAttempt !== attempt) return
     if (!audio) {
+      if (downloadError) {
+        this._handleDownloadedPlaybackFailure(id, downloadError)
+        return
+      }
       this._handlePlaybackFailure(id, autoplay)
       return
     }
@@ -452,6 +500,22 @@ export class Player {
       ? id
       : 0
     this._playAudioViaHowler(audio, id, quality, autoplay, attempt)
+  }
+
+  private _handleDownloadedPlaybackFailure(id: TrackID, error: DownloadedAudioError) {
+    if (this.trackID !== id) return
+    if (this.mode === Mode.TrackList && !this.failedTrackIDs.includes(id)) {
+      this.failedTrackIDs.push(id)
+    }
+    this._consecutiveFailures = 0
+    this._retriedTrackID = null
+    this.stoppedOnPlaybackFailure = this.mode === Mode.TrackList
+    toast(
+      error === 'missing'
+        ? i18n.t('downloads.file-missing')
+        : i18n.t('downloads.file-invalid')
+    )
+    this.pause()
   }
 
   /**
@@ -569,7 +633,7 @@ export class Player {
         this.failedTrackIDs = this.failedTrackIDs.filter(trackID => trackID !== id)
       }
       // 音质元数据必须跟本次播放的 URL 一起落盘，不能按可能已变化的设置重新取流。
-      if (window.ipcRenderer && !quality?.fromCache) {
+      if (window.ipcRenderer && !quality?.fromCache && !quality?.fromDownloaded) {
         void cacheAudio(id, url, quality?.br ?? undefined, quality?.level ?? undefined)
       }
     })
@@ -712,6 +776,7 @@ export class Player {
     this._progress = 0
     if (forceFM || this.mode === Mode.FM) {
       this.mode = Mode.FM
+      this.playbackSource = 'online'
       this._nextFMTrack(autoplay)
       return
     }
@@ -733,11 +798,29 @@ export class Player {
   playAList(list: TrackID[], autoPlayTrackID?: null | number) {
     this._setStateToLoading()
     this.mode = Mode.TrackList
+    this.playbackSource = 'online'
     this.failedTrackIDs = []
     this._consecutiveFailures = 0
     this._retriedTrackID = null
     this.trackList = list
     this._trackIndex = autoPlayTrackID ? list.findIndex(t => t === autoPlayTrackID) : 0
+    this._playTrack()
+  }
+
+  /** 从「已下载」记录直接离线播放，不请求在线曲目详情或音源 */
+  playDownloaded(trackID: TrackID) {
+    const items = downloaded.items
+    const index = items.findIndex(item => item.id === trackID)
+    if (index === -1) return
+    this._setStateToLoading()
+    this.mode = Mode.TrackList
+    this.playbackSource = 'downloaded'
+    this.trackListSource = null
+    this.failedTrackIDs = []
+    this._consecutiveFailures = 0
+    this._retriedTrackID = null
+    this.trackList = items.map(item => item.id)
+    this._trackIndex = index
     this._playTrack()
   }
 
@@ -911,6 +994,7 @@ export class Player {
   async playFM() {
     this._setStateToLoading()
     this.mode = Mode.FM
+    this.playbackSource = 'online'
     if (this.fmTrackList.length > 0 && this.fmTrack?.id === this.fmTrackList[0]) {
       this._track = this.fmTrack
       this._playAudio()

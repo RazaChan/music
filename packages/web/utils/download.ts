@@ -5,12 +5,14 @@ import { fetchAudioSourceWithReactQuery } from '@/web/api/hooks/useTracks'
 import settings from '@/web/states/settings'
 import { IpcChannels } from '@/shared/IpcChannels'
 import {
+  DownloadedTrackMeta,
   downloads,
   recordDownloadedItem,
   setDownloadStatus,
   updateDownloadProgress,
   upsertDownloadTask,
 } from '@/web/states/downloads'
+import { createDownloadedTrackMeta, createDownloadedTrackQuality } from '@/web/utils/downloadedPlayback'
 
 /**
  * 显式下载（与自动播放缓存是两套产品模型）。
@@ -42,6 +44,7 @@ export async function downloadTrack(trackID: number) {
   let url: string | null = null
   let format = 'mp3'
   let title = String(trackID)
+  let trackMeta: DownloadedTrackMeta | undefined
   try {
     const [source, tracks] = await Promise.all([
       fetchAudioSourceWithReactQuery({ id: trackID, level: settings.audioQuality }),
@@ -57,6 +60,10 @@ export async function downloadTrack(trackID: number) {
     const track = tracks?.songs?.[0]
     const artists = track?.ar?.map(a => a.name).join(', ')
     title = `${artists ? `${artists} - ` : ''}${track?.name ?? String(trackID)}`
+    trackMeta = createDownloadedTrackMeta(
+      track,
+      createDownloadedTrackQuality(info, url)
+    )
   } catch {
     toast.error(i18n.t('toasts.download-failed'))
     return
@@ -78,7 +85,7 @@ export async function downloadTrack(trackID: number) {
   toast.success(i18n.t('toasts.download-started'))
 
   if (window.ipcRenderer) {
-    await downloadViaMainProcess(trackID, url, filename, title)
+    await downloadViaMainProcess(trackID, url, filename, title, trackMeta)
   } else {
     await downloadViaBrowser(trackID, url, filename)
   }
@@ -89,7 +96,8 @@ async function downloadViaMainProcess(
   trackID: number,
   url: string,
   filename: string,
-  title: string
+  title: string,
+  trackMeta?: DownloadedTrackMeta
 ) {
   try {
     const result = await window.ipcRenderer!.invoke(IpcChannels.DownloadAudioToDisk, {
@@ -100,7 +108,13 @@ async function downloadViaMainProcess(
     setDownloadStatus(trackID, 'completed', { savedPath: result?.path })
     // 持久化已下载记录（跨重启可见、可定位；见 states/downloads.ts）
     if (result?.path) {
-      recordDownloadedItem({ id: trackID, title, filename, savedPath: result.path })
+      recordDownloadedItem({
+        id: trackID,
+        title,
+        filename,
+        savedPath: result.path,
+        ...(trackMeta ? { track: trackMeta } : {}),
+      })
     }
   } catch (error) {
     const message = String((error as Error)?.message ?? error)
