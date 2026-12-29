@@ -5,18 +5,108 @@ import log from './log'
 import fs from 'fs'
 import path from 'path'
 import { pipeline } from 'stream/promises'
+import { randomUUID } from 'crypto'
 import * as musicMetadata from 'music-metadata'
+import prettyBytes from 'pretty-bytes'
 import { CacheAPIs, CacheAPIsParams } from '@/shared/CacheAPIs'
 import { TablesStructures } from './db'
 import { FastifyReply } from 'fastify'
+import store from './store'
 import { AUDIO_CACHE_DIRNAME, resolveCacheAudioPath } from './utils/cacheAudioPath'
 import { parseRangeHeader } from './utils/audioRange'
+import { getDirectorySize } from './utils/dirSize'
+import {
+  AudioCacheEvictionRow,
+  AudioCachePruneDB,
+  AudioCachePruneFS,
+  AudioCacheLimitMB,
+  executeAudioCachePrune,
+  normalizeAudioCacheLimitMB,
+  parseCacheAudioFileName,
+} from './utils/audioCacheEviction'
 
 log.info('[electron] cache.ts')
 
+const isErrno = (error: unknown, code: string): boolean => {
+  if (!(error instanceof Error) || !('code' in error)) return false
+  return (error as NodeJS.ErrnoException).code === code
+}
+
 class Cache {
+  /**
+   * 单一异步串行协调器：保护 setAudio finalize（rename+upsert+prune）、
+   * setAudioCacheLimit（set+prune）、clearAudioCache（删除+清行）三类临界区，
+   * 保证三者之间线性化（无脏行、无 Clear 后旧写入回魂）。
+   */
+  private audioQueue: Promise<unknown> = Promise.resolve()
+
+  /** 单调递增代际号：ClearAudioCache 入队后 +1，早于 Clear 开始的 setAudio
+   *  finalize 发现代际过期即放弃落盘并清理自身临时文件 */
+  private clearGeneration = 0
+
+  /** 活动流式读取租约：fileName -> 引用计数；LRU 裁剪跳过所有计数 > 0 的文件 */
+  private activeAudioReads = new Map<string, number>()
+
   constructor() {
     //
+  }
+
+  /** 串行队列入口：task 在前序任务完成后执行；队列本身永不因 task 失败而中断 */
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.audioQueue.then(() => task())
+    this.audioQueue = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+
+  private acquireAudioRead(fileName: string) {
+    this.activeAudioReads.set(fileName, (this.activeAudioReads.get(fileName) ?? 0) + 1)
+  }
+
+  private releaseAudioRead(fileName: string) {
+    const count = this.activeAudioReads.get(fileName)
+    if (count === undefined) return
+    if (count <= 1) this.activeAudioReads.delete(fileName)
+    else this.activeAudioReads.set(fileName, count - 1)
+  }
+
+  private activeAudioReadsSnapshot(): Set<string> {
+    return new Set(this.activeAudioReads.keys())
+  }
+
+  private audioPruneFS(): AudioCachePruneFS {
+    return {
+      readdir: (dir, options) => fs.promises.readdir(dir, options),
+      stat: filePath => fs.promises.stat(filePath),
+      unlink: filePath => fs.promises.unlink(filePath),
+    }
+  }
+
+  private audioPruneDB(): AudioCachePruneDB {
+    return {
+      findAllAudio: () => db.findAll(Tables.Audio) as AudioCacheEvictionRow[],
+      deleteAudio: (id, level) => {
+        db.deleteAudio(id, level)
+      },
+    }
+  }
+
+  /** 自动 LRU 裁剪：limitMB 为 null 时 plan 直接返回空删除集 */
+  private async pruneAudioCache(protectedExtra?: ReadonlySet<string>): Promise<void> {
+    const limitMB = normalizeAudioCacheLimitMB(store.get('audioCacheLimitMB'))
+    const protectedFileNames = this.activeAudioReadsSnapshot()
+    if (protectedExtra) {
+      for (const name of protectedExtra) protectedFileNames.add(name)
+    }
+    await executeAudioCachePrune({
+      userDataPath: app.getPath('userData'),
+      limitMB,
+      protectedFileNames,
+      fs: this.audioPruneFS(),
+      db: this.audioPruneDB(),
+    })
   }
 
   async set(api: string, data: any, query: any = {}) {
@@ -80,7 +170,7 @@ class Cache {
         if (!data.artist) return
         db.upsert(Tables.Artist, {
           id: data.artist.id,
-          json: JSON.stringify(data),
+          json: JSON.stringify(data.artist),
           updatedAt: Date.now(),
         })
         break
@@ -279,24 +369,27 @@ class Cache {
   /**
    * 流式返回缓存的音频文件，支持真实 Range 请求（Howler/HTMLAudio 依赖
    * 206 分段做进度拖拽）。路径安全校验先于任何 fs 操作。
+   * queriedAt 触碰与丢失清理均按物理文件键 (id, bitRate, format) 精确执行，
+   * 同曲目多档位/多物理文件互不污染；活动读取持有租约，LRU 裁剪不删正在读取的文件。
    */
   getAudio(fileName: string, reply: FastifyReply, rangeHeader?: string) {
     const filePath = resolveCacheAudioPath(app.getPath('userData'), fileName)
-    if (!filePath) {
+    const parsed = parseCacheAudioFileName(fileName)
+    if (!filePath || !parsed) {
       return reply.status(400).send({ error: 'Invalid filename' })
     }
-    const id = Number(fileName.split('-')[0])
+    const { id, bitRate, format } = parsed
 
     let size: number
     try {
       size = fs.statSync(filePath).size
     } catch {
-      // 表里有记录但文件已丢失 —— 清掉记录，按未命中处理
-      db.delete(Tables.Audio, id)
+      // 表里有记录但文件已丢失 —— 精准清掉该物理文件的行，按未命中处理
+      db.deleteAudioFileRows(id, bitRate, format)
       return reply.status(404).send({ error: 'Audio not found' })
     }
     if (size === 0) {
-      db.delete(Tables.Audio, id)
+      db.deleteAudioFileRows(id, bitRate, format)
       try {
         fs.unlinkSync(filePath)
       } catch {
@@ -305,8 +398,8 @@ class Cache {
       return reply.status(404).send({ error: 'Audio not found' })
     }
 
-    // 命中即触碰 queriedAt（update 已实装，作为 LRU 依据）
-    db.update(Tables.Audio, id, { queriedAt: Date.now() })
+    // 命中即触碰 queriedAt（物理文件级，作为 LRU 依据）
+    db.touchAudioFile(id, bitRate, format, Date.now())
 
     const range = parseRangeHeader(rangeHeader, size)
     if (range === 'invalid') {
@@ -315,13 +408,38 @@ class Cache {
         .header('Content-Range', `bytes */${size}`)
         .send({ error: 'Requested range not satisfiable' })
     }
+
+    // 活动读取租约：close/error 时释放；error 监听避免未捕获异常
+    this.acquireAudioRead(fileName)
+    let released = false
+    const release = () => {
+      if (released) return
+      released = true
+      this.releaseAudioRead(fileName)
+    }
+    let stream: fs.ReadStream
+    try {
+      stream =
+        range === null
+          ? fs.createReadStream(filePath)
+          : fs.createReadStream(filePath, { start: range.start, end: range.end })
+    } catch (error) {
+      release()
+      throw error
+    }
+    stream.once('close', release)
+    stream.once('error', error => {
+      release()
+      log.error(`[cache] audio stream error for ${fileName}: ${error}`)
+    })
+
     if (range === null) {
       return reply
         .status(200)
         .header('Accept-Ranges', 'bytes')
         .header('Content-Length', size)
         .header('Content-Type', 'application/octet-stream')
-        .send(fs.createReadStream(filePath))
+        .send(stream)
     }
     return reply
       .status(206)
@@ -329,12 +447,15 @@ class Cache {
       .header('Content-Range', `bytes ${range.start}-${range.end}/${size}`)
       .header('Content-Length', range.end - range.start + 1)
       .header('Content-Type', 'application/octet-stream')
-      .send(fs.createReadStream(filePath, { start: range.start, end: range.end }))
+      .send(stream)
   }
 
   /**
-   * 流式落盘缓存音频：multipart 流 → 临时文件 → 解析元数据 → 重命名 → 写库。
-   * 不再 toBuffer() 整文件驻留内存；元数据解析失败按 unknown 容错落盘。
+   * 流式落盘缓存音频：multipart 流 → 唯一临时文件 → 解析元数据 → 入队 finalize。
+   * 网络写入可并行（唯一临时文件名消除同 id 并发互相截断）；
+   * rename → DB upsert → 自动 LRU 裁剪在串行协调器内执行，
+   * 早于 ClearAudioCache 开始的写入在代际过期后放弃落盘并清理自身临时文件。
+   * 自动裁剪独立 try/catch：绝不把已成功缓存的上传接口变成 500。
    */
   async setAudio(
     file: NodeJS.ReadableStream,
@@ -344,10 +465,15 @@ class Cache {
       level,
     }: { id: number; url: string; level: TablesStructures[Tables.Audio]['level'] }
   ) {
+    // 必须在任何 await 之前捕获代际：ClearAudioCache 的入队任务可能先于
+    // mkdir 续体执行，晚捕获会把"已过期"误判为"未过期"（旧写入回魂）。
+    const generationAtStart = this.clearGeneration
     const cacheDir = path.join(app.getPath('userData'), AUDIO_CACHE_DIRNAME)
     await fs.promises.mkdir(cacheDir, { recursive: true })
 
-    const tempPath = path.join(cacheDir, `${id}.download`)
+    const tempFileName = `${id}-${randomUUID()}.download`
+    const tempPath = path.join(cacheDir, tempFileName)
+
     try {
       await pipeline(file, fs.createWriteStream(tempPath))
 
@@ -375,26 +501,138 @@ class Cache {
       if (url.includes('126.net')) source = 'netease'
 
       const fileName = `${id}-${bitRate}.${type}`
-      await fs.promises.rename(tempPath, path.join(cacheDir, fileName))
 
-      db.upsert(Tables.Audio, {
-        id,
-        level,
-        bitRate,
-        format: type as TablesStructures[Tables.Audio]['format'],
-        source,
-        queriedAt: Date.now(),
+      await this.enqueue(async () => {
+        if (this.clearGeneration !== generationAtStart) {
+          // Clear 已发生：旧写入放弃落盘，清理自身临时文件（Clear 返回后不回魂）
+          await fs.promises.unlink(tempPath).catch(() => undefined)
+          log.info(`[cache] setAudio dropped stale temp file after clear: ${tempFileName}`)
+          return
+        }
+        await fs.promises.rename(tempPath, path.join(cacheDir, fileName))
+        db.upsert(Tables.Audio, {
+          id,
+          level,
+          bitRate,
+          format: type as TablesStructures[Tables.Audio]['format'],
+          source,
+          queriedAt: Date.now(),
+        })
+        log.info(`[cache] audio cached: ${fileName} (level=${level})`)
+        // 自动 LRU 裁剪：保护刚落盘文件与活动读取；失败仅记日志
+        try {
+          await this.pruneAudioCache(new Set([fileName]))
+        } catch (error) {
+          log.error(`[cache] prune after setAudio failed: ${error}`)
+        }
       })
-      log.info(`[cache] audio cached: ${fileName} (level=${level})`)
     } catch (error) {
-      try {
-        await fs.promises.unlink(tempPath)
-      } catch {
-        /* ignore */
-      }
+      await fs.promises.unlink(tempPath).catch(() => undefined)
       log.error(`[cache] cacheAudio failed: ${error}`)
       throw error
     }
+  }
+
+  /** 读取并 normalize 当前缓存上限（脏配置安全回落 null） */
+  getAudioCacheLimit(): AudioCacheLimitMB {
+    return normalizeAudioCacheLimitMB(store.get('audioCacheLimitMB'))
+  }
+
+  /**
+   * 设置缓存上限并立即裁剪（入队串行执行）。
+   * 设置保存与裁剪结果解耦：store 写入后即使部分文件被锁定（EBUSY/EPERM）导致
+   * 裁剪不完整也不 reject，由返回结构的 pruneComplete/failedCount 表达。
+   */
+  async setAudioCacheLimit(limitMB: unknown): Promise<{
+    limitMB: AudioCacheLimitMB
+    cacheSize: string
+    pruneComplete: boolean
+    failedCount: number
+  }> {
+    const normalized = normalizeAudioCacheLimitMB(limitMB)
+    return this.enqueue(async () => {
+      store.set('audioCacheLimitMB', normalized)
+      let pruneComplete = true
+      let failedCount = 0
+      try {
+        const result = await executeAudioCachePrune({
+          userDataPath: app.getPath('userData'),
+          limitMB: normalized,
+          protectedFileNames: this.activeAudioReadsSnapshot(),
+          fs: this.audioPruneFS(),
+          db: this.audioPruneDB(),
+        })
+        pruneComplete = result.pruneComplete
+        failedCount = result.failedCount
+      } catch (error) {
+        // 扫描级失败：设置已保存，裁剪视为未完成（不 reject，调用方按部分清理提示）
+        log.error(`[cache] setAudioCacheLimit prune failed: ${error}`)
+        pruneComplete = false
+      }
+      const bytes = await getDirectorySize(path.join(app.getPath('userData'), AUDIO_CACHE_DIRNAME))
+      return {
+        limitMB: normalized,
+        cacheSize: prettyBytes(bytes),
+        pruneComplete,
+        failedCount,
+      }
+    })
+  }
+
+  /**
+   * 清空音频缓存（入队串行执行）：代际 +1 使旧写入 finalize 放弃落盘；
+   * 仅删除 audio_cache 目录的直接普通文件（含 *.download 临时文件），
+   * 不递归、不跟随符号链接；仅对成功删除或 ENOENT 的文件精准清理 DB 行，
+   * 全部成功时才 truncate + vacuum。
+   */
+  async clearAudioCache(): Promise<void> {
+    await this.enqueue(async () => {
+      this.clearGeneration += 1
+      const cacheDir = path.join(app.getPath('userData'), AUDIO_CACHE_DIRNAME)
+
+      let entries: fs.Dirent[]
+      try {
+        entries = await fs.promises.readdir(cacheDir, { withFileTypes: true })
+      } catch (error) {
+        if (isErrno(error, 'ENOENT')) {
+          entries = []
+        } else {
+          throw error
+        }
+      }
+
+      let failedCount = 0
+      const removed: Array<{ id: number; bitRate: number; format: string }> = []
+      for (const entry of entries) {
+        // 安全红线：仅直接普通文件边界
+        if (!entry.isFile()) continue
+        const fileName = entry.name
+        const parsed = parseCacheAudioFileName(fileName)
+        try {
+          await fs.promises.unlink(path.join(cacheDir, fileName))
+        } catch (error) {
+          if (isErrno(error, 'ENOENT')) {
+            // 已不存在：按成功处理，仍要清对应 DB 行
+          } else {
+            failedCount += 1
+            log.warn(`[cache] clearAudioCache failed to remove ${fileName}: ${error}`)
+            continue
+          }
+        }
+        if (parsed) removed.push(parsed)
+      }
+
+      if (failedCount === 0) {
+        // 全部成功：整表清空 + vacuum（一并覆盖孤儿行）
+        db.truncate(Tables.Audio)
+        db.vacuum()
+      } else {
+        // 部分失败：仅清理已成功/ENOENT 文件的 DB 行，被锁定文件行保留
+        for (const { id, bitRate, format } of removed) {
+          db.deleteAudioFileRows(id, bitRate, format)
+        }
+      }
+    })
   }
 }
 

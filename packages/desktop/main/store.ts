@@ -18,6 +18,12 @@ export interface TypedElectronStore {
   }
   /** 自定义下载目录（null = 默认 userData/downloads）；仅接受绝对路径 */
   downloadsDir: string | null
+  /**
+   * 音频缓存容量上限（MB）；null = 不限制。
+   * 仅接受 utils/audioCacheEviction.ts 的预设白名单值，读取时经
+   * normalizeAudioCacheLimitMB 兜底：脏值一律回落 null（宁可不自动删）。
+   */
+  audioCacheLimitMB: number | null
   // settings: State['settings']
 }
 
@@ -32,6 +38,7 @@ const store = new Store<TypedElectronStore>({
       height: 600,
     },
     downloadsDir: null,
+    audioCacheLimitMB: null,
     // settings: initialState.settings,
   },
 })

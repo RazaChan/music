@@ -1,0 +1,575 @@
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import { Readable, PassThrough } from 'stream'
+import { FastifyReply } from 'fastify'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  AudioCacheEvictionRow,
+  AudioCachePruneFS,
+  executeAudioCachePrune,
+} from '../main/utils/audioCacheEviction'
+import { AUDIO_CACHE_DIRNAME } from '../main/utils/cacheAudioPath'
+
+/**
+ * executeAudioCachePrune 集成测试：真实临时目录 + fake DB + 可注入 fs。
+ * 同文件后半部分通过 vi.mock 引入真实 cache.ts，验证
+ * setAudio / setAudioCacheLimit / clearAudioCache 并发交错线性化。
+ *
+ * 注意：vi.mock 工厂被提升到文件顶部执行，禁止引用任何顶层 const
+ * （TDZ）；共享 harness 通过提升的 getHarness() 函数惰性创建。
+ */
+
+interface FakeDbCalls {
+  upsert: Array<Record<string, unknown>>
+  touch: unknown[][]
+  deleteFileRows: unknown[][]
+  deleteAudio: Array<{ id: number; level: string }>
+  truncate: number
+  vacuum: number
+  findAll: number
+}
+
+interface FakeDbHarness {
+  rows: Array<Record<string, unknown>>
+  calls: FakeDbCalls
+  findAll(table: string): Array<Record<string, unknown>>
+  upsert(table: string, data: Record<string, unknown>): void
+  touchAudioFile(...args: unknown[]): void
+  deleteAudioFileRows(...args: unknown[]): void
+  deleteAudio(id: number, level: string): void
+  truncate(table: string): void
+  vacuum(): void
+}
+
+interface TestHarness {
+  userData: string
+  fakeDb: FakeDbHarness
+  fakeStore: Map<string, unknown>
+}
+
+// 函数声明会被完全提升，vi.mock 工厂执行时一定可用
+function getHarness(): TestHarness {
+  const g = globalThis as unknown as { __r3xHarness?: TestHarness }
+  if (!g.__r3xHarness) {
+    g.__r3xHarness = {
+      userData: fs.mkdtempSync(path.join(os.tmpdir(), 'r3playx-audio-cache-')),
+    } as TestHarness
+  }
+  return g.__r3xHarness
+}
+
+vi.mock('electron', async () => {
+  const harness = getHarness()
+  return {
+    app: {
+      getPath: (name: string) => (name === 'userData' ? harness.userData : harness.userData),
+    },
+  }
+})
+
+vi.mock('../main/db', async () => {
+  const harness = getHarness()
+  const tables: Record<string, string> = {
+    Track: 'Track',
+    Album: 'Album',
+    Artist: 'Artist',
+    Playlist: 'Playlist',
+    ArtistAlbum: 'ArtistAlbum',
+    Lyrics: 'Lyrics',
+    Audio: 'Audio',
+    AccountData: 'AccountData',
+    CoverColor: 'CoverColor',
+    AppData: 'AppData',
+    AppleMusicAlbum: 'AppleMusicAlbum',
+    AppleMusicArtist: 'AppleMusicArtist',
+    Unblock: 'unblock',
+  }
+  const calls: FakeDbCalls = {
+    upsert: [],
+    touch: [],
+    deleteFileRows: [],
+    deleteAudio: [],
+    truncate: 0,
+    vacuum: 0,
+    findAll: 0,
+  }
+  const fakeDb: FakeDbHarness = {
+    rows: [],
+    calls,
+    findAll(table: string) {
+      calls.findAll += 1
+      void table
+      return this.rows.map(r => ({ ...r }))
+    },
+    upsert(_table: string, data: Record<string, unknown>) {
+      void _table
+      calls.upsert.push({ ...data })
+      const index = this.rows.findIndex(r => r.id === data.id && r.level === data.level)
+      if (index >= 0) this.rows[index] = { ...data }
+      else this.rows.push({ ...data })
+    },
+    touchAudioFile(...args: unknown[]) {
+      calls.touch.push(args)
+    },
+    deleteAudioFileRows(...args: unknown[]) {
+      calls.deleteFileRows.push(args)
+      const [id, bitRate, format] = args as [number, number, string]
+      this.rows = this.rows.filter(
+        r => !(r.id === id && r.bitRate === bitRate && r.format === format)
+      )
+    },
+    deleteAudio(id: number, level: string) {
+      calls.deleteAudio.push({ id, level })
+      this.rows = this.rows.filter(r => !(r.id === id && r.level === level))
+    },
+    truncate(_table: string) {
+      void _table
+      calls.truncate += 1
+      this.rows = []
+    },
+    vacuum() {
+      calls.vacuum += 1
+    },
+  }
+  harness.fakeDb = fakeDb
+  return { db: fakeDb, Tables: tables }
+})
+
+vi.mock('../main/store', async () => {
+  const harness = getHarness()
+  const data = new Map<string, unknown>()
+  harness.fakeStore = data
+  return {
+    default: {
+      get: (key: string) => data.get(key),
+      set: (key: string, value: unknown) => {
+        data.set(key, value)
+      },
+    },
+  }
+})
+
+vi.mock('../main/log', () => ({
+  default: {
+    info: () => undefined,
+    error: () => undefined,
+    warn: () => undefined,
+    debug: () => undefined,
+    verbose: () => undefined,
+  },
+}))
+
+const harness = getHarness()
+
+const cacheDir = () => path.join(harness.userData, AUDIO_CACHE_DIRNAME)
+
+// ---------- executeAudioCachePrune 集成 ----------
+
+const errno = (code: string) =>
+  Object.assign(new Error(code), { code }) as NodeJS.ErrnoException
+
+interface FSOverrides {
+  statSizes?: Record<string, number>
+  unlinkErrors?: Record<string, NodeJS.ErrnoException>
+}
+
+const makeFS = (overrides: FSOverrides = {}): AudioCachePruneFS => ({
+  readdir: (dir, options) => fs.promises.readdir(dir, options),
+  stat: async filePath => {
+    const fakeSize = overrides.statSizes?.[path.basename(filePath)]
+    if (fakeSize !== undefined) return { size: fakeSize }
+    return fs.promises.stat(filePath)
+  },
+  unlink: async filePath => {
+    const error = overrides.unlinkErrors?.[filePath]
+    if (error) throw error
+    return fs.promises.unlink(filePath)
+  },
+})
+
+const makeFakeDB = (rows: AudioCacheEvictionRow[]) => {
+  const state = {
+    rows: rows.map(r => ({ ...r })),
+    deleteCalls: [] as Array<{ id: number; level: string }>,
+  }
+  return {
+    state,
+    findAllAudio: () => state.rows.map(r => ({ ...r })),
+    deleteAudio(id: number, level: string) {
+      state.deleteCalls.push({ id, level })
+      state.rows = state.rows.filter(r => !(r.id === id && r.level === level))
+    },
+  }
+}
+
+const writeCacheFile = async (fileName: string, content = 'audio') => {
+  await fs.promises.mkdir(cacheDir(), { recursive: true })
+  await fs.promises.writeFile(path.join(cacheDir(), fileName), content)
+}
+
+describe('executeAudioCachePrune（真实临时目录 + fake DB + 注入 fs）', () => {
+  beforeEach(async () => {
+    await fs.promises.rm(cacheDir(), { recursive: true, force: true })
+  })
+  afterEach(async () => {
+    await fs.promises.rm(cacheDir(), { recursive: true, force: true })
+  })
+
+  it('只删除白名单直接普通文件：孤儿优先、.download 与子目录不受影响、DB 行精准删除', async () => {
+    await writeCacheFile('1-320000.mp3')
+    await writeCacheFile('1-128000.mp3')
+    await writeCacheFile('2-320000.flac') // 孤儿
+    await writeCacheFile('3-aaaa-1111-2222.download') // setAudio 唯一临时文件
+    await fs.promises.mkdir(path.join(cacheDir(), 'nested'), { recursive: true })
+    await fs.promises.writeFile(path.join(cacheDir(), 'nested', '9-9.mp3'), 'nested')
+
+    const fakeDB = makeFakeDB([
+      { id: 1, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 100 },
+      { id: 1, level: 'standard', bitRate: 128000, format: 'mp3', queriedAt: 900 },
+    ])
+    // 真实磁盘小文件：注入 stat 大小使总量 1.8GB > 512MB 上限
+    const fsDep = makeFS({
+      statSizes: {
+        '1-320000.mp3': 600_000_000,
+        '1-128000.mp3': 600_000_000,
+        '2-320000.flac': 600_000_000,
+      },
+    })
+
+    const result = await executeAudioCachePrune({
+      userDataPath: harness.userData,
+      limitMB: 512,
+      fs: fsDep,
+      db: fakeDB,
+    })
+
+    expect(result.pruneComplete).toBe(true)
+    expect(result.failedCount).toBe(0)
+    expect(result.deletedFiles).toHaveLength(3)
+    expect(result.deletedFiles).toEqual(
+      expect.arrayContaining(['1-320000.mp3', '1-128000.mp3', '2-320000.flac'])
+    )
+    expect(result.eligibleRemainingBytes).toBe(0)
+
+    const remaining = await fs.promises.readdir(cacheDir())
+    expect(remaining).not.toContain('1-320000.mp3')
+    expect(remaining).not.toContain('1-128000.mp3')
+    expect(remaining).not.toContain('2-320000.flac')
+    // 非白名单临时文件与子目录内容不受影响
+    expect(remaining).toContain('3-aaaa-1111-2222.download')
+    expect(await fs.promises.readdir(path.join(cacheDir(), 'nested'))).toEqual(['9-9.mp3'])
+    // 全部 DB 行被精准删除（孤儿文件无行可清）
+    expect(fakeDB.state.rows).toEqual([])
+    expect(fakeDB.state.deleteCalls).toEqual(
+      expect.arrayContaining([
+        { id: 1, level: 'exhigh' },
+        { id: 1, level: 'standard' },
+      ])
+    )
+  })
+
+  it('ENOENT 视为已清理：删除对应 DB 行且 pruneComplete 保持 true', async () => {
+    await writeCacheFile('4-320000.mp3')
+    const filePath = path.join(cacheDir(), '4-320000.mp3')
+    const fakeDB = makeFakeDB([
+      { id: 4, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 50 },
+    ])
+    const result = await executeAudioCachePrune({
+      userDataPath: harness.userData,
+      limitMB: 512,
+      fs: makeFS({
+        statSizes: { '4-320000.mp3': 600_000_000 },
+        unlinkErrors: { [filePath]: errno('ENOENT') },
+      }),
+      db: fakeDB,
+    })
+    expect(result.deletedFiles).toEqual(['4-320000.mp3'])
+    expect(result.failedFiles).toEqual([])
+    expect(result.failedCount).toBe(0)
+    expect(result.pruneComplete).toBe(true)
+    expect(fakeDB.state.rows).toEqual([])
+  })
+
+  it('Windows 风格 EBUSY：保留 DB 行、failedCount=1、pruneComplete=false、剩余字节计入', async () => {
+    await writeCacheFile('5-320000.mp3')
+    await writeCacheFile('6-320000.mp3')
+    const busyPath = path.join(cacheDir(), '5-320000.mp3')
+    const fakeDB = makeFakeDB([
+      { id: 5, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 100 },
+      { id: 6, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 200 },
+    ])
+    const result = await executeAudioCachePrune({
+      userDataPath: harness.userData,
+      limitMB: 512,
+      fs: makeFS({
+        statSizes: { '5-320000.mp3': 600_000_000, '6-320000.mp3': 600_000_000 },
+        unlinkErrors: { [busyPath]: errno('EBUSY') },
+      }),
+      db: fakeDB,
+    })
+    expect(result.deletedFiles).toEqual(['6-320000.mp3'])
+    expect(result.failedFiles).toEqual(['5-320000.mp3'])
+    expect(result.failedCount).toBe(1)
+    expect(result.pruneComplete).toBe(false)
+    // 被锁定文件的行保留，另一文件行已删
+    expect(fakeDB.state.rows).toEqual([
+      { id: 5, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 100 },
+    ])
+    // eligibleRemainingBytes = 计划剩余 0 + 失败文件字节
+    expect(result.eligibleRemainingBytes).toBe(600_000_000)
+  })
+
+  it('同 id 两个物理文件：只删除/触碰目标文件，不波及另一档位', async () => {
+    await writeCacheFile('1-320000.mp3')
+    await writeCacheFile('1-128000.mp3')
+    const fakeDB = makeFakeDB([
+      { id: 1, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 100 },
+      { id: 1, level: 'standard', bitRate: 128000, format: 'mp3', queriedAt: 900 },
+    ])
+    // 总量 600MB+10B > 512MB：只淘汰最旧的 1-320000.mp3 即达标
+    const result = await executeAudioCachePrune({
+      userDataPath: harness.userData,
+      limitMB: 512,
+      fs: makeFS({
+        statSizes: { '1-320000.mp3': 600_000_000, '1-128000.mp3': 10 },
+      }),
+      db: fakeDB,
+    })
+    expect(result.deletedFiles).toEqual(['1-320000.mp3'])
+    expect(result.pruneComplete).toBe(true)
+    const remaining = await fs.promises.readdir(cacheDir())
+    expect(remaining).toEqual(['1-128000.mp3'])
+    expect(fakeDB.state.deleteCalls).toEqual([{ id: 1, level: 'exhigh' }])
+    expect(fakeDB.state.rows).toEqual([
+      { id: 1, level: 'standard', bitRate: 128000, format: 'mp3', queriedAt: 900 },
+    ])
+  })
+
+  it('limitMB 为 null（不限制）时不删任何文件，eligibleRemainingBytes 为当前 eligible 总量', async () => {
+    await writeCacheFile('7-320000.mp3')
+    const fakeDB = makeFakeDB([
+      { id: 7, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 10 },
+    ])
+    const result = await executeAudioCachePrune({
+      userDataPath: harness.userData,
+      limitMB: null,
+      fs: makeFS({ statSizes: { '7-320000.mp3': 600_000_000 } }),
+      db: fakeDB,
+    })
+    expect(result.deletedFiles).toEqual([])
+    expect(result.failedCount).toBe(0)
+    expect(result.pruneComplete).toBe(true)
+    expect(await fs.promises.readdir(cacheDir())).toEqual(['7-320000.mp3'])
+    expect(result.eligibleRemainingBytes).toBe(600_000_000)
+  })
+
+  it('缓存目录不存在时视为空缓存：零删除且 pruneComplete=true', async () => {
+    const fakeDB = makeFakeDB([])
+    const result = await executeAudioCachePrune({
+      userDataPath: harness.userData,
+      limitMB: 512,
+      fs: makeFS(),
+      db: fakeDB,
+    })
+    expect(result.deletedFiles).toEqual([])
+    expect(result.failedCount).toBe(0)
+    expect(result.pruneComplete).toBe(true)
+    expect(result.eligibleRemainingBytes).toBe(0)
+  })
+})
+
+// ---------- cache.ts 串行协调器：并发交错线性化 ----------
+
+const streamOf = (content: string) => Readable.from([Buffer.from(content)])
+
+interface FakeReply {
+  statusCode: number
+  headers: Record<string, string>
+  payload: unknown
+  status(code: number): FakeReply
+  header(key: string, value: string): FakeReply
+  send(value: unknown): FakeReply
+}
+
+const makeReply = (): FakeReply => {
+  const reply: FakeReply = {
+    statusCode: 0,
+    headers: {},
+    payload: undefined,
+    status(code: number) {
+      this.statusCode = code
+      return this
+    },
+    header(key: string, value: string) {
+      this.headers[key] = value
+      return this
+    },
+    send(value: unknown) {
+      this.payload = value
+      return this
+    },
+  }
+  return reply
+}
+
+describe('cache.ts 一致性协调器（mock electron/db/store/log 引入真实模块）', () => {
+  // vitest 0.26：在同一文件静态导入被 mock 的模块图可能绕过 mock，
+  // 标准做法是在钩子内动态导入（vi.mock 已先行注册）。
+  let cache: typeof import('../main/cache').default
+
+  beforeEach(async () => {
+    cache = (await import('../main/cache')).default
+    await fs.promises.rm(cacheDir(), { recursive: true, force: true })
+    harness.fakeDb.rows = []
+    const calls = harness.fakeDb.calls
+    calls.upsert = []
+    calls.touch = []
+    calls.deleteFileRows = []
+    calls.deleteAudio = []
+    calls.truncate = 0
+    calls.vacuum = 0
+    calls.findAll = 0
+    harness.fakeStore.clear()
+  })
+
+  it('ClearAudioCache 之后，早于 Clear 开始的 setAudio 写入在 finalize 时放弃落盘（无回魂）', async () => {
+    const stream = new PassThrough()
+    const setPromise = cache.setAudio(stream, {
+      id: 1,
+      url: 'https://music.126.net/fake',
+      level: 'exhigh',
+    })
+    stream.write(Buffer.from('partial-audio'))
+    // 下载仍在进行（pipeline 未结束）时触发清空
+    await cache.clearAudioCache()
+    stream.end(Buffer.from('-rest'))
+    await setPromise
+
+    const files = await fs.promises.readdir(cacheDir())
+    expect(files.filter(f => f.startsWith('1-'))).toHaveLength(0)
+    expect(harness.fakeDb.calls.upsert.filter(u => u.id === 1)).toHaveLength(0)
+    expect(harness.fakeDb.calls.truncate).toBeGreaterThan(0)
+  })
+
+  it('Clear 之后的新 setAudio 正常落盘并写库（临时名为 {id}-{uuid}.download）', async () => {
+    await cache.clearAudioCache()
+    await cache.setAudio(streamOf('fake-audio'), {
+      id: 2,
+      url: 'https://music.126.net/fake',
+      level: 'exhigh',
+    })
+    const files = await fs.promises.readdir(cacheDir())
+    expect(files).toContain('2-0.unknown') // 假内容元数据解析失败 → bitRate 0 + unknown
+    expect(files.some(f => f.endsWith('.download'))).toBe(false)
+    expect(harness.fakeDb.calls.upsert.some(u => u.id === 2 && u.level === 'exhigh')).toBe(true)
+  })
+
+  it('setAudio 与 setAudioCacheLimit 并发交错：两者都完成，文件落盘、设置持久化、互不损坏', async () => {
+    const [result] = await Promise.all([
+      cache.setAudioCacheLimit(512),
+      cache.setAudio(streamOf('fake-audio'), {
+        id: 3,
+        url: 'https://music.126.net/fake',
+        level: 'standard',
+      }),
+    ])
+    expect(result.limitMB).toBe(512)
+    expect(typeof result.cacheSize).toBe('string')
+    expect(result.pruneComplete).toBe(true)
+    expect(harness.fakeStore.get('audioCacheLimitMB')).toBe(512)
+    const files = await fs.promises.readdir(cacheDir())
+    expect(files).toContain('3-0.unknown')
+  })
+
+  it('setAudioCacheLimit 对非法值回落 null 并持久化（安全默认，不 reject）', async () => {
+    const result = await cache.setAudioCacheLimit(513)
+    expect(result.limitMB).toBeNull()
+    expect(harness.fakeStore.get('audioCacheLimitMB')).toBeNull()
+    expect(result.pruneComplete).toBe(true)
+    expect(result.failedCount).toBe(0)
+    expect(typeof result.cacheSize).toBe('string')
+  })
+
+  it('getAudioCacheLimit 读取路径强制 normalize：脏配置安全回落 null', async () => {
+    harness.fakeStore.set('audioCacheLimitMB', 2048)
+    expect(cache.getAudioCacheLimit()).toBe(2048)
+    harness.fakeStore.set('audioCacheLimitMB', 513)
+    expect(cache.getAudioCacheLimit()).toBeNull()
+    harness.fakeStore.set('audioCacheLimitMB', '1024')
+    expect(cache.getAudioCacheLimit()).toBeNull()
+    harness.fakeStore.set('audioCacheLimitMB', Number.NaN)
+    expect(cache.getAudioCacheLimit()).toBeNull()
+  })
+
+  it('clearAudioCache 仅删直接普通文件（含 .download），子目录不递归，全成功时 truncate + vacuum', async () => {
+    harness.fakeDb.rows = [
+      { id: 5, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 1 },
+      { id: 6, level: 'exhigh', bitRate: 128000, format: 'mp3', queriedAt: 1 }, // 孤儿行
+    ]
+    await writeCacheFile('5-320000.mp3', 'audio')
+    await writeCacheFile('5-9f3d2c1e-7777-8888-9999-aaaaaaaaaaaa.download', 'temp')
+    await fs.promises.mkdir(path.join(cacheDir(), 'nested'), { recursive: true })
+    await fs.promises.writeFile(path.join(cacheDir(), 'nested', '7-1.mp3'), 'nested')
+
+    await cache.clearAudioCache()
+
+    const entries = await fs.promises.readdir(cacheDir(), { withFileTypes: true })
+    const names = entries.map(e => e.name)
+    expect(names).toContain('nested')
+    expect(names).not.toContain('5-320000.mp3')
+    expect(names.some(n => n.endsWith('.download'))).toBe(false)
+    expect(await fs.promises.readdir(path.join(cacheDir(), 'nested'))).toEqual(['7-1.mp3'])
+    expect(harness.fakeDb.calls.truncate).toBeGreaterThan(0)
+    expect(harness.fakeDb.calls.vacuum).toBeGreaterThan(0)
+  })
+
+  it('getAudio 命中时按物理文件键触碰 queriedAt，不波及其他档位', async () => {
+    harness.fakeDb.rows = [
+      { id: 7, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 1 },
+      { id: 7, level: 'exhigh', bitRate: 128000, format: 'mp3', queriedAt: 1 },
+    ]
+    await writeCacheFile('7-320000.mp3', 'hello')
+    const reply = makeReply()
+    cache.getAudio('7-320000.mp3', reply as unknown as FastifyReply)
+    expect(reply.statusCode).toBe(200)
+    const stream = reply.payload as fs.ReadStream
+    const content = await new Promise<string>((resolve, reject) => {
+      let data = ''
+      stream.on('data', chunk => (data += chunk.toString()))
+      stream.on('end', () => resolve(data))
+      stream.on('error', reject)
+    })
+    expect(content).toBe('hello')
+    expect(harness.fakeDb.calls.touch).toHaveLength(1)
+    expect(harness.fakeDb.calls.touch[0]).toEqual([7, 320000, 'mp3', expect.any(Number)])
+    expect(harness.fakeDb.calls.deleteFileRows).toHaveLength(0)
+  })
+
+  it('getAudio 文件丢失时仅清理该物理文件的行，同 id 其他档位行保留', async () => {
+    harness.fakeDb.rows = [
+      { id: 8, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 1 },
+      { id: 8, level: 'exhigh', bitRate: 128000, format: 'mp3', queriedAt: 1 },
+    ]
+    const reply = makeReply()
+    cache.getAudio('8-320000.mp3', reply as unknown as FastifyReply)
+    expect(reply.statusCode).toBe(404)
+    expect(harness.fakeDb.calls.deleteFileRows).toEqual([[8, 320000, 'mp3']])
+    expect(harness.fakeDb.rows).toEqual([
+      { id: 8, level: 'exhigh', bitRate: 128000, format: 'mp3', queriedAt: 1 },
+    ])
+  })
+
+  it('getAudio 对非法 Range 返回 416，仍先触碰 queriedAt，不持有读取租约', async () => {
+    harness.fakeDb.rows = [
+      { id: 9, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 1 },
+    ]
+    await writeCacheFile('9-320000.mp3', 'hello')
+    const reply = makeReply()
+    cache.getAudio('9-320000.mp3', reply as unknown as FastifyReply, 'bytes=99-100')
+    expect(reply.statusCode).toBe(416)
+    expect(reply.headers['Content-Range']).toBe('bytes */5')
+    expect(harness.fakeDb.calls.touch).toHaveLength(1)
+    expect(reply.payload).toEqual({ error: 'Requested range not satisfiable' })
+  })
+})

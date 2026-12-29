@@ -44,6 +44,8 @@ export const enum IpcChannels {
   SyncAccentColor = 'SyncAccentColor',
   GetAudioCacheSize = 'GetAudioCacheSize',
   ClearAudioCache = 'ClearAudioCache',
+  GetAudioCacheLimit = 'GetAudioCacheLimit',
+  SetAudioCacheLimit = 'SetAudioCacheLimit',
   DownloadAudioToDisk = 'DownloadAudioToDisk',
   PrepareDownloadedAudio = 'PrepareDownloadedAudio',
   CancelAudioDownload = 'CancelAudioDownload',
@@ -126,6 +128,10 @@ export interface IpcChannelsParams {
   }
   [IpcChannels.GetAudioCacheSize]: void
   [IpcChannels.ClearAudioCache]: void
+  [IpcChannels.GetAudioCacheLimit]: void
+  [IpcChannels.SetAudioCacheLimit]: {
+    limitMB: number | null
+  }
   [IpcChannels.DownloadAudioToDisk]: {
     id: number
     url: string
@@ -213,6 +219,13 @@ export interface IpcChannelsReturns {
   }
   [IpcChannels.GetAudioCacheSize]: string
   [IpcChannels.ClearAudioCache]: void
+  [IpcChannels.GetAudioCacheLimit]: number | null
+  [IpcChannels.SetAudioCacheLimit]: {
+    limitMB: number | null
+    cacheSize: string
+    pruneComplete: boolean
+    failedCount: number
+  }
   [IpcChannels.DownloadAudioToDisk]: {
     path: string
   }
