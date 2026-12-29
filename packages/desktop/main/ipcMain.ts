@@ -333,7 +333,8 @@ function initOtherIpcMain(win: BrowserWindow | null) {
   handle(
     IpcChannels.SetAudioCacheLimit,
     async (e, params): Promise<IpcChannelsReturns[IpcChannels.SetAudioCacheLimit]> => {
-      return cache.setAudioCacheLimit(params.limitMB)
+      // 异常空参安全读取：params 为 undefined 时回落 null（normalize 后安全默认）
+      return cache.setAudioCacheLimit(params?.limitMB)
     }
   )
 

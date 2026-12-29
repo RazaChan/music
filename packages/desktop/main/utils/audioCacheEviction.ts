@@ -242,12 +242,15 @@ export async function executeAudioCachePrune(
 ): Promise<AudioCachePruneResult> {
   const {
     userDataPath,
-    limitMB,
+    limitMB: rawLimitMB,
     protectedFileNames,
     fs: fsDep = defaultFS,
     db,
     resolvePath = resolveCacheAudioPath,
   } = deps
+
+  // 纵深防御：即使注入方直接传入未校验值（如 store 直读结果），也统一 normalize
+  const limitMB = normalizeAudioCacheLimitMB(rawLimitMB)
 
   const cacheDir = path.resolve(userDataPath, AUDIO_CACHE_DIRNAME)
 

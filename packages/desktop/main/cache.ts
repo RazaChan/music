@@ -93,9 +93,10 @@ class Cache {
     }
   }
 
-  /** 自动 LRU 裁剪：limitMB 为 null 时 plan 直接返回空删除集 */
+  /** 自动 LRU 裁剪；limitMB 为 null（不限制）时直接早退，跳过目录遍历/stat */
   private async pruneAudioCache(protectedExtra?: ReadonlySet<string>): Promise<void> {
     const limitMB = normalizeAudioCacheLimitMB(store.get('audioCacheLimitMB'))
+    if (limitMB === null) return
     const protectedFileNames = this.activeAudioReadsSnapshot()
     if (protectedExtra) {
       for (const name of protectedExtra) protectedFileNames.add(name)
@@ -170,7 +171,7 @@ class Cache {
         if (!data.artist) return
         db.upsert(Tables.Artist, {
           id: data.artist.id,
-          json: JSON.stringify(data.artist),
+          json: JSON.stringify(data),
           updatedAt: Date.now(),
         })
         break
@@ -569,10 +570,19 @@ class Cache {
         log.error(`[cache] setAudioCacheLimit prune failed: ${error}`)
         pruneComplete = false
       }
-      const bytes = await getDirectorySize(path.join(app.getPath('userData'), AUDIO_CACHE_DIRNAME))
+      let cacheSize = '0 B'
+      try {
+        const bytes = await getDirectorySize(
+          path.join(app.getPath('userData'), AUDIO_CACHE_DIRNAME)
+        )
+        cacheSize = prettyBytes(bytes)
+      } catch (error) {
+        // 目录不可读等权限错误：设置已保存，大小展示回落 '0 B'（绝不 reject IPC）
+        log.error(`[cache] getDirectorySize after setAudioCacheLimit failed: ${error}`)
+      }
       return {
         limitMB: normalized,
-        cacheSize: prettyBytes(bytes),
+        cacheSize,
         pruneComplete,
         failedCount,
       }
