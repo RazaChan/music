@@ -74,9 +74,14 @@ export interface AudioCacheEvictionCandidate {
 }
 
 export interface AudioCacheEvictionPlan {
+  /** 预计凑够减到上限的截断前缀（执行器按实时保护/实际删除结果再校正） */
   candidates: AudioCacheEvictionCandidate[]
+  /** 全部非静态保护的有序候选（孤儿优先 → max(queriedAt) ASC, fileName ASC），不截断 */
+  orderedCandidates: AudioCacheEvictionCandidate[]
   /** 计划全部删除成功后的剩余 eligible 字节数（执行器按实际 unlink 结果再校正） */
   plannedRemainingBytes: number
+  /** 全部 eligible（白名单且 sizeBytes 合法）文件的物理总字节数 */
+  eligibleTotalBytes: number
 }
 
 const compareFileName = (a: string, b: string): number =>
@@ -115,10 +120,20 @@ export function planAudioCacheEviction(input: {
 
   // 1) / 3) 不限制或未超限：空删除集
   if (limitBytes === null || !Number.isFinite(limitBytes) || limitBytes < 0) {
-    return { candidates: [], plannedRemainingBytes: totalBytes }
+    return {
+      candidates: [],
+      orderedCandidates: [],
+      plannedRemainingBytes: totalBytes,
+      eligibleTotalBytes: totalBytes,
+    }
   }
   if (totalBytes <= limitBytes) {
-    return { candidates: [], plannedRemainingBytes: totalBytes }
+    return {
+      candidates: [],
+      orderedCandidates: [],
+      plannedRemainingBytes: totalBytes,
+      eligibleTotalBytes: totalBytes,
+    }
   }
 
   // fileName -> 关联行（仅白名单合法 fileName 参与映射）
@@ -167,20 +182,25 @@ export function planAudioCacheEviction(input: {
     return compareFileName(a.fileName, b.fileName)
   })
 
+  const orderedCandidates: AudioCacheEvictionCandidate[] = [
+    ...orphans.map(o => ({ fileName: o.fileName, sizeBytes: o.sizeBytes, rows: [] as Array<{ id: number; level: string }> })),
+    ...withRows.map(w => ({ fileName: w.fileName, sizeBytes: w.sizeBytes, rows: w.rows })),
+  ]
+
   const candidates: AudioCacheEvictionCandidate[] = []
   let remainingBytes = totalBytes
-  for (const orphan of orphans) {
+  for (const candidate of orderedCandidates) {
     if (remainingBytes <= limitBytes) break
-    candidates.push({ fileName: orphan.fileName, sizeBytes: orphan.sizeBytes, rows: [] })
-    remainingBytes -= orphan.sizeBytes
-  }
-  for (const item of withRows) {
-    if (remainingBytes <= limitBytes) break
-    candidates.push({ fileName: item.fileName, sizeBytes: item.sizeBytes, rows: item.rows })
-    remainingBytes -= item.sizeBytes
+    candidates.push(candidate)
+    remainingBytes -= candidate.sizeBytes
   }
 
-  return { candidates, plannedRemainingBytes: remainingBytes }
+  return {
+    candidates,
+    orderedCandidates,
+    plannedRemainingBytes: remainingBytes,
+    eligibleTotalBytes: totalBytes,
+  }
 }
 
 /** 执行器注入的文件系统子集（测试可注入假 stat/unlink 复现 Windows EBUSY/EPERM） */
@@ -206,19 +226,23 @@ export interface AudioCachePruneDeps {
   fs?: AudioCachePruneFS
   db: AudioCachePruneDB
   resolvePath?: (userDataPath: string, fileName: string) => string | null
+  /** 边界校验 fs 注入（测试可让 lstat/realpath 在扫描与删除窗口期翻转） */
+  boundaryFS?: Partial<AudioCacheBoundaryFS>
 }
 
 export interface AudioCachePruneResult {
   limitMB: AudioCacheLimitMB
   /** 成功 unlink（或 ENOENT，视为已清理）的文件名 */
   deletedFiles: string[]
-  /** 因 EBUSY/EPERM/EACCES 等锁定错误保留的文件名 */
+  /** 因 EBUSY/EPERM/EACCES、白名单解析失败或删除窗口期边界变 unsafe 而保留的文件名 */
   failedFiles: string[]
   failedCount: number
-  /** 无任何文件因锁定/错误保留时为 true */
+  /** 无任何文件因锁定/错误保留，且要么已达到上限、要么超限剩余全部来自受保护文件 */
   pruneComplete: boolean
   /** 按实际 unlink 结果校正后的剩余 eligible 字节数 */
   eligibleRemainingBytes: number
+  /** 根目录边界被判 unsafe（调用方须避免再以任何方式触碰该目录，如跳过目录大小统计） */
+  boundaryUnsafe?: boolean
 }
 
 const defaultFS: AudioCachePruneFS = {
@@ -295,16 +319,23 @@ export async function verifyAudioCacheRootBoundary(
 /**
  * 真实磁盘/DB 裁剪执行器（依赖全部可注入）：
  *  - 任何 readdir / unlink 前先 verifyAudioCacheRootBoundary：unsafe 立即记
- *    错误日志并拒绝一切文件删除与 DB 删除（failedCount=1, pruneComplete=false）；
+ *    错误日志并拒绝一切文件删除与 DB 删除（failedCount=1, pruneComplete=false,
+ *    boundaryUnsafe=true）；
  *  - 扫描 audio_cache 根目录，仅处理直接普通文件（dirent.isFile()，
  *    不递归、不跟随符号链接）；
+ *  - 遍历全部非静态保护的有序候选（plan.orderedCandidates，孤儿优先 →
+ *    max(queriedAt) ASC, fileName ASC），按实际剩余 eligibleRemainingBytes >
+ *    limitBytes 决定是否继续淘汰下一个候选，绝不只走「预计凑够」的截断前缀；
  *  - 每次 unlink 前依次执行 isProtected 实时判定（与 protectedFileNames
- *    快照叠加：裁剪期间 getAudio 新建的活动读取租约必须跳过该候选）与
- *    resolveCacheAudioPath 白名单校验（resolvePath 可注入）；
+ *    快照叠加：裁剪期间 getAudio 新建的活动读取租约必须跳过该候选）、
+ *    resolveCacheAudioPath 白名单校验（resolvePath 可注入）与
+ *    verifyAudioCacheRootBoundary 复核（扫描与删除的窗口期目录身份可能变化，
+ *    变 unsafe 立即中止剩余删除并计入失败）；
  *  - 被实时判定保护的候选：不 unlink、不删 DB 行、不计 failedCount，
- *    字节计入 eligibleRemainingBytes，并继续评估后续未受保护的候选；
+ *    字节保留在剩余中，并继续评估后续未受保护的候选；
  *  - ENOENT → 视为已清理并同步删除对应 DB 行；EBUSY/EPERM/EACCES → 保留 DB 行并计数；
- *  - 单文件失败不影响其余文件，pruneComplete 仅在零失败时为 true。
+ *  - 单文件失败不影响其余文件；pruneComplete = 零失败 &&（剩余已达上限 ||
+ *    剩余超限全部来自受保护文件）。
  */
 export async function executeAudioCachePrune(
   deps: AudioCachePruneDeps
@@ -317,13 +348,15 @@ export async function executeAudioCachePrune(
     fs: fsDep = defaultFS,
     db,
     resolvePath = resolveCacheAudioPath,
+    boundaryFS,
   } = deps
 
   // 纵深防御：即使注入方直接传入未校验值（如 store 直读结果），也统一 normalize
   const limitMB = normalizeAudioCacheLimitMB(rawLimitMB)
+  const limitBytes = audioCacheLimitMBToBytes(limitMB)
 
   // 物理边界先行：symlink / Windows junction / realpath 越界时拒绝一切删除
-  const boundary = await verifyAudioCacheRootBoundary(userDataPath)
+  const boundary = await verifyAudioCacheRootBoundary(userDataPath, boundaryFS)
   if (boundary.status === 'unsafe') {
     log.error(`[cache] audio prune aborted: unsafe audio_cache boundary: ${boundary.reason}`)
     return {
@@ -333,6 +366,7 @@ export async function executeAudioCachePrune(
       failedCount: 1,
       pruneComplete: false,
       eligibleRemainingBytes: 0,
+      boundaryUnsafe: true,
     }
   }
 
@@ -371,7 +405,7 @@ export async function executeAudioCachePrune(
   }
 
   const plan = planAudioCacheEviction({
-    limitBytes: audioCacheLimitMBToBytes(limitMB),
+    limitBytes,
     files,
     rows: db.findAllAudio(),
     protectedFileNames,
@@ -379,23 +413,34 @@ export async function executeAudioCachePrune(
 
   const deletedFiles: string[] = []
   const failedFiles: string[] = []
-  let failedBytes = 0
-  let protectedBytes = 0
+  // B2 闭环：遍历全部非静态保护的有序候选（不再只走截断前缀），按实际剩余
+  // eligibleRemainingBytes > limitBytes 决定是否继续淘汰下一个候选 —— 中途被实时
+  // 租约跳过的文件不会导致提前收工，仍会继续淘汰后续更旧/其他可删候选直至真正达标。
+  let remainingBytes = plan.eligibleTotalBytes
+  let boundaryUnsafe = false
 
-  for (const candidate of plan.candidates) {
+  for (const candidate of plan.orderedCandidates) {
+    if (limitBytes !== null && remainingBytes <= limitBytes) break
     // B2：扫描快照后、unlink 前实时判定 —— 裁剪期间 getAudio 新建的活动
     // 读取租约必须跳过该候选：不 unlink、不删 DB 行、不计 failedCount，
-    // 字节计入剩余，并继续评估后续未受保护的候选文件。
-    if (isProtected?.(candidate.fileName)) {
-      protectedBytes += candidate.sizeBytes
-      continue
-    }
+    // 字节保留在 remainingBytes 中，继续评估后续未受保护的候选文件。
+    if (isProtected?.(candidate.fileName)) continue
     // 红线：unlink 前再次走白名单校验，绝不删白名单外文件
     const target = resolvePath(userDataPath, candidate.fileName)
     if (!target) {
       failedFiles.push(candidate.fileName)
-      failedBytes += candidate.sizeBytes
       continue
+    }
+    // B3 闭环：扫描与删除之间存在窗口期，目录身份可能被替换为 junction/symlink；
+    // 每次 unlink 前复核物理边界，一旦变 unsafe 立即中止剩余删除。
+    const boundaryNow = await verifyAudioCacheRootBoundary(userDataPath, boundaryFS)
+    if (boundaryNow.status === 'unsafe') {
+      log.error(
+        `[cache] audio prune aborted mid-loop: unsafe audio_cache boundary: ${boundaryNow.reason}`
+      )
+      failedFiles.push(candidate.fileName)
+      boundaryUnsafe = true
+      break
     }
     try {
       await fsDep.unlink(target)
@@ -403,11 +448,11 @@ export async function executeAudioCachePrune(
       if (!hasErrnoCode(error, ['ENOENT'])) {
         // Windows EBUSY/EPERM/EACCES 等：保留 DB 行并计数
         failedFiles.push(candidate.fileName)
-        failedBytes += candidate.sizeBytes
         continue
       }
       // ENOENT：文件已不存在，视为清理成功，同样要清对应 DB 行
     }
+    remainingBytes -= candidate.sizeBytes
     deletedFiles.push(candidate.fileName)
     for (const row of candidate.rows) {
       db.deleteAudio(row.id, row.level)
@@ -415,12 +460,17 @@ export async function executeAudioCachePrune(
   }
 
   const failedCount = failedFiles.length
+  const reachedLimit = limitBytes === null || remainingBytes <= limitBytes
+  // 全部非静态保护候选已遍历：若仍超限，剩余字节只能来自受保护文件
+  //（静态保护从未入选 + 实时跳过），此时如实报告裁剪完成。
+  const allRemainingAreProtected = !reachedLimit && failedCount === 0
   return {
     limitMB,
     deletedFiles,
     failedFiles,
     failedCount,
-    pruneComplete: failedCount === 0,
-    eligibleRemainingBytes: plan.plannedRemainingBytes + failedBytes + protectedBytes,
+    pruneComplete: failedCount === 0 && (reachedLimit || allRemainingAreProtected),
+    eligibleRemainingBytes: remainingBytes,
+    ...(boundaryUnsafe ? { boundaryUnsafe: true } : {}),
   }
 }

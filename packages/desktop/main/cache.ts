@@ -559,6 +559,7 @@ class Cache {
       store.set('audioCacheLimitMB', normalized)
       let pruneComplete = true
       let failedCount = 0
+      let boundaryUnsafe = false
       try {
         const result = await executeAudioCachePrune({
           userDataPath: app.getPath('userData'),
@@ -570,20 +571,24 @@ class Cache {
         })
         pruneComplete = result.pruneComplete
         failedCount = result.failedCount
+        boundaryUnsafe = result.boundaryUnsafe === true
       } catch (error) {
         // 扫描级失败：设置已保存，裁剪视为未完成（不 reject，调用方按部分清理提示）
         log.error(`[cache] setAudioCacheLimit prune failed: ${error}`)
         pruneComplete = false
       }
       let cacheSize = '0 B'
-      try {
-        const bytes = await getDirectorySize(
-          path.join(app.getPath('userData'), AUDIO_CACHE_DIRNAME)
-        )
-        cacheSize = prettyBytes(bytes)
-      } catch (error) {
-        // 目录不可读等权限错误：设置已保存，大小展示回落 '0 B'（绝不 reject IPC）
-        log.error(`[cache] getDirectorySize after setAudioCacheLimit failed: ${error}`)
+      // B3 闭环：根目录边界 unsafe 时绝不以任何方式再触碰该目录（含目录大小统计）
+      if (!boundaryUnsafe) {
+        try {
+          const bytes = await getDirectorySize(
+            path.join(app.getPath('userData'), AUDIO_CACHE_DIRNAME)
+          )
+          cacheSize = prettyBytes(bytes)
+        } catch (error) {
+          // 目录不可读等权限错误：设置已保存，大小展示回落 '0 B'（绝不 reject IPC）
+          log.error(`[cache] getDirectorySize after setAudioCacheLimit failed: ${error}`)
+        }
       }
       return {
         limitMB: normalized,
@@ -598,7 +603,8 @@ class Cache {
    * 清空音频缓存（入队串行执行）：代际 +1 使旧写入 finalize 放弃落盘；
    * 任何 readdir / unlink 前先验证 audio_cache 根目录物理边界（防御 symlink /
    * Windows junction 越界清理）：unsafe 立即记错误日志并整体放弃（不删文件、
-   * 不 truncate、不精准清行）；
+   * 不 truncate、不精准清行）；逐文件删除循环内每次 unlink 前复核边界，窗口期
+   * 身份变 unsafe 立即中止（计入失败保证不 truncate）；
    * 仅删除 audio_cache 目录的直接普通文件（含 *.download 临时文件），
    * 不递归、不跟随符号链接；仅对成功删除或 ENOENT 的文件精准清理 DB 行，
    * 全部成功时才 truncate + vacuum。
@@ -636,6 +642,17 @@ class Cache {
         // 安全红线：仅直接普通文件边界
         if (!entry.isFile()) continue
         const fileName = entry.name
+        // B3 闭环：readdir 与逐文件删除之间存在窗口期，目录身份可能被替换为
+        // junction/symlink；每次 unlink 前复核物理边界，变 unsafe 立即中止剩余
+        // 删除（计入失败保证不 truncate），已删文件的 DB 行仍按既有逻辑精准清理。
+        const boundaryNow = await verifyAudioCacheRootBoundary(userDataPath)
+        if (boundaryNow.status === 'unsafe') {
+          log.error(
+            `[cache] clearAudioCache aborted mid-loop: unsafe audio_cache boundary: ${boundaryNow.reason}`
+          )
+          failedCount += 1
+          break
+        }
         const parsed = parseCacheAudioFileName(fileName)
         try {
           await fs.promises.unlink(path.join(cacheDir, fileName))

@@ -47,6 +47,7 @@ interface TestHarness {
   userData: string
   fakeDb: FakeDbHarness
   fakeStore: Map<string, unknown>
+  dirSizeCalls?: number
 }
 
 // 函数声明会被完全提升，vi.mock 工厂执行时一定可用
@@ -160,6 +161,17 @@ vi.mock('../main/log', () => ({
     verbose: () => undefined,
   },
 }))
+
+// 统计 getDirectorySize 调用次数：B3 闭环要求根目录 unsafe 后零后续访问
+vi.mock('../main/utils/dirSize', async () => {
+  const harness = getHarness()
+  return {
+    getDirectorySize: async () => {
+      harness.dirSizeCalls = (harness.dirSizeCalls ?? 0) + 1
+      return 42
+    },
+  }
+})
 
 const harness = getHarness()
 
@@ -440,6 +452,59 @@ describe('executeAudioCachePrune（真实临时目录 + fake DB + 注入 fs）',
     )
   })
 
+  it('B2 闭环：跳过新增租约的候选后继续淘汰直至真正达标（全量有序候选，非截断前缀）', async () => {
+    await writeCacheFile('1-128000.mp3') // A 最旧
+    await writeCacheFile('2-128000.mp3') // B 次旧
+    await writeCacheFile('3-128000.mp3') // C 最新
+    const fakeDB = makeFakeDB([
+      { id: 1, level: 'exhigh', bitRate: 128000, format: 'mp3', queriedAt: 100 },
+      { id: 2, level: 'exhigh', bitRate: 128000, format: 'mp3', queriedAt: 200 },
+      { id: 3, level: 'exhigh', bitRate: 128000, format: 'mp3', queriedAt: 300 },
+    ])
+    const MiB = 300 * 1024 * 1024
+    // 删除 A 的 unlink 执行期间，B 被新的播放请求建立活动读取租约。
+    // 旧截断前缀只含 [A]（900-300=600>512，再减 B 即达标）——会在跳过 B 后
+    // 提前收工导致 C 不被淘汰；闭环要求基于全量有序候选继续淘汰 C 直至 <= 512MiB。
+    const liveLeases = new Set<string>()
+    let unlinkCalls = 0
+    const baseFS = makeFS({
+      statSizes: {
+        '1-128000.mp3': MiB,
+        '2-128000.mp3': MiB,
+        '3-128000.mp3': MiB,
+      },
+    })
+    const fsDep: AudioCachePruneFS = {
+      ...baseFS,
+      unlink: async filePath => {
+        unlinkCalls += 1
+        if (unlinkCalls === 1) liveLeases.add('2-128000.mp3')
+        return baseFS.unlink(filePath)
+      },
+    }
+
+    const result = await executeAudioCachePrune({
+      userDataPath: harness.userData,
+      limitMB: 512,
+      isProtected: name => liveLeases.has(name),
+      fs: fsDep,
+      db: fakeDB,
+    })
+
+    // A、C 被删除；B 因实时租约保留；剩余 300MiB <= 512MiB 真正达标
+    expect(result.deletedFiles).toEqual(['1-128000.mp3', '3-128000.mp3'])
+    expect(result.failedFiles).toEqual([])
+    expect(result.failedCount).toBe(0)
+    expect(result.eligibleRemainingBytes).toBe(MiB)
+    expect(result.pruneComplete).toBe(true)
+
+    const remaining = await fs.promises.readdir(cacheDir())
+    expect(remaining).toEqual(['2-128000.mp3'])
+    expect(fakeDB.state.rows).toEqual([
+      { id: 2, level: 'exhigh', bitRate: 128000, format: 'mp3', queriedAt: 200 },
+    ])
+  })
+
   it('B3：audio_cache 为 junction/symlink 指向外部目录时执行器拒绝任何删除（边界外文件与 DB 行 100% 保留）', async () => {
     const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'r3playx-outside-'))
     try {
@@ -474,6 +539,51 @@ describe('executeAudioCachePrune（真实临时目录 + fake DB + 注入 fs）',
       await fs.promises.rm(cacheDir(), { recursive: true, force: true })
       await fs.promises.rm(outsideDir, { recursive: true, force: true })
     }
+  })
+
+  it('B3 闭环：扫描与删除窗口期目录身份变为 unsafe → unlink 零调用、文件与 DB 行全部保留、pruneComplete=false', async () => {
+    await writeCacheFile('10-320000.mp3')
+    const fakeDB = makeFakeDB([
+      { id: 10, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 10 },
+    ])
+    let unlinkCalls = 0
+    const baseFS = makeFS({ statSizes: { '10-320000.mp3': 600_000_000 } })
+    const fsDep: AudioCachePruneFS = {
+      ...baseFS,
+      unlink: async filePath => {
+        unlinkCalls += 1
+        return baseFS.unlink(filePath)
+      },
+    }
+    // 首次扫描边界安全，第一次 unlink 前复核变 unsafe（模拟目录被替换为 junction）
+    let lstatCalls = 0
+    const result = await executeAudioCachePrune({
+      userDataPath: harness.userData,
+      limitMB: 512,
+      fs: fsDep,
+      boundaryFS: {
+        lstat: async () => {
+          lstatCalls += 1
+          return (
+            lstatCalls === 1
+              ? { isSymbolicLink: () => false, isDirectory: () => true }
+              : { isSymbolicLink: () => true, isDirectory: () => false }
+          ) as fs.Stats
+        },
+        realpath: async p => p,
+      },
+      db: fakeDB,
+    })
+
+    expect(unlinkCalls).toBe(0)
+    expect(result.deletedFiles).toEqual([])
+    expect(result.failedCount).toBe(1)
+    expect(result.pruneComplete).toBe(false)
+    expect(result.boundaryUnsafe).toBe(true)
+    expect(await fs.promises.readdir(cacheDir())).toEqual(['10-320000.mp3'])
+    expect(fakeDB.state.rows).toEqual([
+      { id: 10, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 10 },
+    ])
   })
 })
 
@@ -672,6 +782,30 @@ describe('cache.ts 一致性协调器（mock electron/db/store/log 引入真实�
       expect(harness.fakeDb.calls.truncate).toBe(0)
       expect(harness.fakeDb.calls.vacuum).toBe(0)
       expect(harness.fakeDb.calls.deleteFileRows).toHaveLength(0)
+    } finally {
+      await fs.promises.rm(cacheDir(), { recursive: true, force: true })
+      await fs.promises.rm(outsideDir, { recursive: true, force: true })
+      harness.fakeDb.rows = []
+    }
+  })
+
+  it('B3 闭环：setAudioCacheLimit 遇 junction 根目录 → 拒绝裁剪、cacheSize 回落 0 B 且零 getDirectorySize 访问', async () => {
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'r3playx-outside-'))
+    try {
+      fs.writeFileSync(path.join(outsideDir, '97-320000.mp3'), 'sentinel-audio')
+      fs.symlinkSync(outsideDir, cacheDir(), process.platform === 'win32' ? 'junction' : 'dir')
+      const dirSizeCallsBefore = harness.dirSizeCalls ?? 0
+
+      const result = await cache.setAudioCacheLimit(512)
+
+      expect(result.limitMB).toBe(512)
+      expect(result.pruneComplete).toBe(false)
+      expect(result.failedCount).toBe(1)
+      expect(result.cacheSize).toBe('0 B')
+      // 拒绝 unsafe 根目录后绝不以任何方式再触碰该目录
+      expect(harness.dirSizeCalls ?? 0).toBe(dirSizeCallsBefore)
+      // 边界外文件完好
+      expect(fs.existsSync(path.join(outsideDir, '97-320000.mp3'))).toBe(true)
     } finally {
       await fs.promises.rm(cacheDir(), { recursive: true, force: true })
       await fs.promises.rm(outsideDir, { recursive: true, force: true })
