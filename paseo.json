@@ -1,0 +1,55 @@
+{
+  "worktree": {
+    "setup": [
+      "pnpm install --frozen-lockfile --prefer-offline"
+    ],
+    "teardownTimeoutMs": 60000
+  },
+  "scripts": {
+    "test:web": {
+      "type": "script",
+      "command": "pnpm --filter web exec vitest run"
+    },
+    "test:desktop": {
+      "type": "script",
+      "command": "pnpm --filter desktop exec vitest run"
+    },
+    "test:server": {
+      "type": "script",
+      "command": "pnpm --filter server test"
+    },
+    "test:all": {
+      "type": "script",
+      "command": "pnpm --filter web exec vitest run; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; pnpm --filter desktop exec vitest run; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; pnpm --filter server test"
+    },
+    "typecheck:all": {
+      "type": "script",
+      "command": "pnpm --filter web test:types; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; pnpm --filter desktop test:types; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; pnpm --filter server exec tsc --noEmit"
+    },
+    "lint": {
+      "type": "script",
+      "command": "pnpm lint"
+    },
+    "build:web": {
+      "type": "script",
+      "command": "pnpm build:web"
+    },
+    "dev:desktop": {
+      "type": "service",
+      "command": "Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue; pnpm dev",
+      "port": 42710
+    },
+    "smoke": {
+      "type": "script",
+      "command": "pnpm smoke"
+    }
+  },
+  "metadataGeneration": {
+    "branchName": {
+      "instructions": "Use lowercase kebab-case with prefix feat/, fix/, or chore/ (e.g. feat/offline-queue-sync)."
+    },
+    "commitMessage": {
+      "instructions": "Use Conventional Commits in concise Chinese or English, e.g. feat(web): support downloaded track offline queue."
+    }
+  }
+}

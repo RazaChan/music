@@ -243,6 +243,9 @@
     "open-folder-failed": "Couldn't open the download folder",
     "clear-finished": "Clear finished",
     "downloaded-section": "Downloaded",
+    "play": "Play",
+    "file-missing": "The downloaded file was moved or deleted",
+    "file-invalid": "Could not play the downloaded file",
     "clear-list": "Clear list",
     "remove-record": "Remove from list"
   },

@@ -65,12 +65,29 @@ export const activeDownloadCount = () =>
 // 任务列表是会话态；已下载记录跨重启保留（localStorage），让磁盘上的
 // 下载资产在应用内可见、可定位。移除仅删记录，不动磁盘文件。
 
+export interface DownloadedTrackQuality {
+  level: string | null
+  br: number | null
+  source: string | null
+}
+
+export interface DownloadedTrackMeta {
+  name: string
+  artists: string[]
+  album?: string
+  coverUrl?: string
+  durationMs?: number
+  quality?: DownloadedTrackQuality
+}
+
 export interface DownloadedItem {
   id: number
   title: string
   filename: string
   savedPath: string
   finishedAt: number
+  /** 下载时保存的曲目信息与音质，供离线冷启动直接播放 */
+  track?: DownloadedTrackMeta
 }
 
 const DOWNLOADED_STORAGE_KEY = 'downloadedItems'

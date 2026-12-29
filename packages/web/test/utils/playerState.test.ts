@@ -28,6 +28,7 @@ describe('sanitizePlayerState：合法数据', () => {
       fmTrackList: [77],
       shuffle: true,
       fmTrack: validTrack,
+      playbackSource: 'downloaded',
     }
     expect(sanitizePlayerState(raw)).toEqual({
       _track: validTrack,
@@ -42,7 +43,15 @@ describe('sanitizePlayerState：合法数据', () => {
       fmTrackList: [77],
       shuffle: true,
       fmTrack: validTrack,
+      playbackSource: 'downloaded',
     })
+  })
+
+  it('playbackSource 只接受 online / downloaded', () => {
+    expect(sanitizePlayerState({ playbackSource: 'online' }).playbackSource).toBe('online')
+    expect(sanitizePlayerState({ playbackSource: 'downloaded' }).playbackSource).toBe('downloaded')
+    expect(sanitizePlayerState({ playbackSource: 'local' })).not.toHaveProperty('playbackSource')
+    expect(sanitizePlayerState({ playbackSource: 1 })).not.toHaveProperty('playbackSource')
   })
 
   it('音量 0（静音）被保留 —— 这是 truthy 检查会丢掉的值', () => {

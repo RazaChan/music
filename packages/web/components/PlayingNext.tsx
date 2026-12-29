@@ -17,6 +17,8 @@ import useHoverLightSpot from '../hooks/useHoverLightSpot'
 import { motion } from 'framer-motion'
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { RepeatMode } from '@/shared/playerDataTypes'
+import { downloaded } from '@/web/states/downloads'
+import { buildDownloadedQueueTracks } from '@/web/utils/downloadedPlayback'
 
 const FMButton = () => {
   const { buttonRef, buttonStyle } = useHoverLightSpot()
@@ -238,14 +240,27 @@ Track.displayName = 'PlayingNextTrack'
 const TrackList = ({ className }: { className?: string }) => {
   // Subscribe only to the fields we actually render — never to player.progress,
   // which ticks ~12×/s and would re-render the entire virtualized list.
-  const { trackList, trackIndex, state, fmTrackList, mode, failedTrackIDs } = useSnapshot(player)
+  const { trackList, trackIndex, state, fmTrackList, mode, failedTrackIDs, playbackSource } =
+    useSnapshot(player)
+  const { items: downloadedItems } = useSnapshot(downloaded)
   const trackMode = mode == Mode.TrackList
-  const { data: tracksRaw } = useTracks({ ids: trackMode ? trackList : fmTrackList })
+  const isDownloadedMode = playbackSource === 'downloaded'
+  const { data: tracksRaw } = useTracks(
+    { ids: trackMode ? trackList : fmTrackList },
+    !isDownloadedMode
+  )
+  const downloadedTracks = useMemo(() => {
+    if (!isDownloadedMode || !trackMode) return []
+    return buildDownloadedQueueTracks(downloadedItems, trackList)
+  }, [isDownloadedMode, trackMode, trackList, downloadedItems])
   // Stable identity: useTracks returns a new wrapper every render, but the
   // inner songs array only changes when ids do. Pin it so Virtuoso's data
   // prop doesn't churn and remount rows on unrelated re-renders (e.g. when
   // `state` flips between paused/playing).
-  const tracks = useMemo(() => tracksRaw?.songs ?? [], [tracksRaw?.songs])
+  const tracks = useMemo(
+    () => (isDownloadedMode ? downloadedTracks : tracksRaw?.songs ?? []),
+    [isDownloadedMode, downloadedTracks, tracksRaw?.songs]
+  )
   const { height } = useWindowSize()
   const isMobile = useIsMobile()
   const listHeight = height - topbarHeight - playerWidth - 24

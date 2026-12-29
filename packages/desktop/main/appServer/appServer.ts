@@ -5,6 +5,7 @@ import appleMusic from './routes/apple_music/appleMusic'
 import netease from './routes/netease/netease'
 import unblock from './routes/netease/unblock'
 import audio from './routes/netease/audio'
+import downloadedAudio from './routes/downloadedAudio'
 import fastifyCookie from '@fastify/cookie'
 import fastifyMultipart from '@fastify/multipart'
 import fastifyStatic from '@fastify/static'
@@ -29,6 +30,7 @@ const initAppServer = async () => {
 
   server.register(netease)
   server.register(audio)
+  server.register(downloadedAudio)
   server.register(appleMusic)
   server.register(unblock)
 

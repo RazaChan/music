@@ -26,6 +26,7 @@ import {
   openDownloadsFolder,
 } from '@/web/utils/download'
 import { ease } from '@/web/utils/const'
+import player from '@/web/states/player'
 import { topbarActionButtonClass } from './actionButtonStyle'
 
 const formatBytes = (bytes: number) => {
@@ -205,6 +206,15 @@ const DownloadsButton = () => {
                             </div>
                           </div>
                           <div className='flex shrink-0 items-center gap-1'>
+                            {!!window.ipcRenderer && (
+                              <button
+                                title={t`downloads.play`}
+                                onClick={() => player.playDownloaded(item.id)}
+                                className='flex h-8 w-8 items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10'
+                              >
+                                <Icon name='play' className='h-4 w-4' />
+                              </button>
+                            )}
                             <button
                               title={t`downloads.show-in-folder`}
                               onClick={() => showDownloadInFolder(item.savedPath)}

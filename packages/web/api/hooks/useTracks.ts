@@ -54,7 +54,7 @@ export async function fetchLongTracks(params:FetchTracksParams) {
   return mergedResponse
 }
 
-export default function useTracks(params: FetchTracksParams) {
+export default function useTracks(params: FetchTracksParams, enabled: boolean = true) {
   return useQuery<FetchTracksResponse>({
     queryKey: [TrackApiNames.FetchTracks, params],
     queryFn: async () => {
@@ -68,7 +68,7 @@ export default function useTracks(params: FetchTracksParams) {
       if (cache) return cache
       return await fetchLongTracks(params)
     },
-    enabled: params.ids.length !== 0,
+    enabled: enabled && params.ids.length !== 0,
     refetchInterval: false,
     refetchOnWindowFocus: false,
     staleTime: Infinity,

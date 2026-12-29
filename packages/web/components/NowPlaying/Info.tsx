@@ -23,17 +23,28 @@ const QualityBadge = () => {
   const { audioQuality } = useSnapshot(player)
   if (!audioQuality) return null
 
+  const downloadedTag = audioQuality.fromDownloaded ? t`downloads.downloaded-section` : ''
   const label = audioQuality.level
     ? (QUALITY_LABELS[audioQuality.level] ?? audioQuality.level)
-    : t`common.alternative-source`
+    : audioQuality.fromDownloaded
+      ? null
+      : t`common.alternative-source`
   const kbps = audioQuality.br && audioQuality.br > 0 ? Math.round(audioQuality.br / 1000) : null
   // 旧缓存或上游可能回报互相矛盾的有损档位和码率；此时只显示实际码率。
   const bitrate = kbps === null ? null : `${kbps}kbps`
-  const qualityText = bitrate && /^\d+K$/.test(label) && label !== `${kbps}K`
-    ? bitrate
-    : [label, bitrate].filter(Boolean).join(' · ')
-  // 本地缓存命中：断网也能播，明示给用户
-  const cacheTag = audioQuality.fromCache ? ` · ${t`common.cached`}` : ''
+  const qualityText = label
+    ? bitrate && /^\d+K$/.test(label) && label !== `${kbps}K`
+      ? bitrate
+      : [label, bitrate].filter(Boolean).join(' · ')
+    : (bitrate ?? downloadedTag)
+  // 本地来源明示给用户：已下载的直接离线播放，缓存命中可断网播放
+  const sourceTag = audioQuality.fromDownloaded
+    ? label && downloadedTag
+      ? ` · ${downloadedTag}`
+      : ''
+    : audioQuality.fromCache
+      ? ` · ${t`common.cached`}`
+      : ''
 
   return (
     <div
@@ -41,7 +52,7 @@ const QualityBadge = () => {
       className='mt-1.5 rounded-full bg-black/5 px-2 py-0.5 text-10 font-bold text-black/40 dark:bg-white/10 dark:text-white/40'
     >
       {qualityText}
-      {cacheTag}
+      {sourceTag}
     </div>
   )
 }
