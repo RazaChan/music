@@ -23,6 +23,7 @@ import {
   executeAudioCachePrune,
   normalizeAudioCacheLimitMB,
   parseCacheAudioFileName,
+  verifyAudioCacheRootBoundary,
 } from './utils/audioCacheEviction'
 
 log.info('[electron] cache.ts')
@@ -105,6 +106,9 @@ class Cache {
       userDataPath: app.getPath('userData'),
       limitMB,
       protectedFileNames,
+      // B2：静态快照只覆盖裁剪开始时刻；异步扫描期间 getAudio 新建的租约
+      // 由实时回调判定，unlink 前逐候选复核
+      isProtected: name => protectedFileNames.has(name) || this.activeAudioReads.has(name),
       fs: this.audioPruneFS(),
       db: this.audioPruneDB(),
     })
@@ -560,6 +564,7 @@ class Cache {
           userDataPath: app.getPath('userData'),
           limitMB: normalized,
           protectedFileNames: this.activeAudioReadsSnapshot(),
+          isProtected: name => this.activeAudioReads.has(name),
           fs: this.audioPruneFS(),
           db: this.audioPruneDB(),
         })
@@ -591,6 +596,9 @@ class Cache {
 
   /**
    * 清空音频缓存（入队串行执行）：代际 +1 使旧写入 finalize 放弃落盘；
+   * 任何 readdir / unlink 前先验证 audio_cache 根目录物理边界（防御 symlink /
+   * Windows junction 越界清理）：unsafe 立即记错误日志并整体放弃（不删文件、
+   * 不 truncate、不精准清行）；
    * 仅删除 audio_cache 目录的直接普通文件（含 *.download 临时文件），
    * 不递归、不跟随符号链接；仅对成功删除或 ENOENT 的文件精准清理 DB 行，
    * 全部成功时才 truncate + vacuum。
@@ -598,7 +606,18 @@ class Cache {
   async clearAudioCache(): Promise<void> {
     await this.enqueue(async () => {
       this.clearGeneration += 1
-      const cacheDir = path.join(app.getPath('userData'), AUDIO_CACHE_DIRNAME)
+      const userDataPath = app.getPath('userData')
+
+      // B3：symlink / junction / realpath 越界时绝不执行任何删除或 DB 清空
+      const boundary = await verifyAudioCacheRootBoundary(userDataPath)
+      if (boundary.status === 'unsafe') {
+        log.error(
+          `[cache] clearAudioCache aborted: unsafe audio_cache boundary: ${boundary.reason}`
+        )
+        return
+      }
+
+      const cacheDir = path.join(userDataPath, AUDIO_CACHE_DIRNAME)
 
       let entries: fs.Dirent[]
       try {

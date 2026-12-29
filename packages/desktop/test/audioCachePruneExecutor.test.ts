@@ -8,6 +8,7 @@ import {
   AudioCacheEvictionRow,
   AudioCachePruneFS,
   executeAudioCachePrune,
+  verifyAudioCacheRootBoundary,
 } from '../main/utils/audioCacheEviction'
 import { AUDIO_CACHE_DIRNAME } from '../main/utils/cacheAudioPath'
 
@@ -377,6 +378,133 @@ describe('executeAudioCachePrune（真实临时目录 + fake DB + 注入 fs）',
     expect(result.pruneComplete).toBe(true)
     expect(result.eligibleRemainingBytes).toBe(0)
   })
+
+  it('B2：扫描快照后、unlink 前新建的实时读取租约跳过该候选（不计失败、字节入剩余），且继续淘汰其余未保护候选', async () => {
+    await writeCacheFile('1-320000.mp3')
+    await writeCacheFile('2-320000.mp3')
+    await writeCacheFile('3-320000.mp3')
+    const fakeDB = makeFakeDB([
+      { id: 1, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 100 },
+      { id: 2, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 200 },
+      { id: 3, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 300 },
+    ])
+    // 裁剪开始时刻无任何租约（静态快照为空）；候选 1 的 unlink 执行期间，
+    // 候选 2 被一次新的 getAudio 播放请求建立活动读取租约 —— 模拟异步扫描期间
+    // 真实发生的并发开播。
+    const liveLeases = new Set<string>()
+    let unlinkCalls = 0
+    const baseFS = makeFS({
+      statSizes: {
+        '1-320000.mp3': 600_000_000,
+        '2-320000.mp3': 600_000_000,
+        '3-320000.mp3': 600_000_000,
+      },
+    })
+    const fsDep: AudioCachePruneFS = {
+      ...baseFS,
+      unlink: async filePath => {
+        unlinkCalls += 1
+        if (unlinkCalls === 1) liveLeases.add('2-320000.mp3')
+        return baseFS.unlink(filePath)
+      },
+    }
+
+    const result = await executeAudioCachePrune({
+      userDataPath: harness.userData,
+      limitMB: 512,
+      protectedFileNames: [],
+      isProtected: name => liveLeases.has(name),
+      fs: fsDep,
+      db: fakeDB,
+    })
+
+    // 候选 1 正常淘汰；候选 2 因实时租约被跳过；候选 3 不受影响继续淘汰
+    expect(result.deletedFiles).toEqual(['1-320000.mp3', '3-320000.mp3'])
+    expect(result.failedFiles).toEqual([])
+    expect(result.failedCount).toBe(0)
+    expect(result.pruneComplete).toBe(true)
+    // 被实时保护文件的字节如实计入剩余（600MB > 512MB 上限属预期：受保护文件保留）
+    expect(result.eligibleRemainingBytes).toBe(600_000_000)
+
+    const remaining = await fs.promises.readdir(cacheDir())
+    expect(remaining).toEqual(['2-320000.mp3'])
+    // 候选 2 的物理文件与 DB 行 100% 保留，其余行精准删除
+    expect(fakeDB.state.rows).toEqual([
+      { id: 2, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 200 },
+    ])
+    expect(fakeDB.state.deleteCalls).toEqual(
+      expect.arrayContaining([
+        { id: 1, level: 'exhigh' },
+        { id: 3, level: 'exhigh' },
+      ])
+    )
+  })
+
+  it('B3：audio_cache 为 junction/symlink 指向外部目录时执行器拒绝任何删除（边界外文件与 DB 行 100% 保留）', async () => {
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'r3playx-outside-'))
+    try {
+      fs.writeFileSync(path.join(outsideDir, '99-320000.mp3'), 'sentinel-audio')
+      const fakeDB = makeFakeDB([
+        { id: 99, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 10 },
+      ])
+      // Windows junction 免管理员权限；POSIX 用目录符号链接 —— 二者均须被边界校验拦截
+      fs.symlinkSync(outsideDir, cacheDir(), process.platform === 'win32' ? 'junction' : 'dir')
+
+      const result = await executeAudioCachePrune({
+        userDataPath: harness.userData,
+        limitMB: 512,
+        // 注入 stat 使 eligible 总量 600MB > 512MB：若无边界防护，哨兵文件必被 unlink
+        fs: makeFS({ statSizes: { '99-320000.mp3': 600_000_000 } }),
+        db: fakeDB,
+      })
+
+      expect(result.deletedFiles).toEqual([])
+      expect(result.failedFiles).toEqual([])
+      expect(result.failedCount).toBe(1)
+      expect(result.pruneComplete).toBe(false)
+      // 边界外哨兵文件与 DB 行 100% 完整保留
+      expect(fs.readFileSync(path.join(outsideDir, '99-320000.mp3'), 'utf8')).toBe(
+        'sentinel-audio'
+      )
+      expect(fakeDB.state.rows).toEqual([
+        { id: 99, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 10 },
+      ])
+      expect(fakeDB.state.deleteCalls).toEqual([])
+    } finally {
+      await fs.promises.rm(cacheDir(), { recursive: true, force: true })
+      await fs.promises.rm(outsideDir, { recursive: true, force: true })
+    }
+  })
+})
+
+// ---------- verifyAudioCacheRootBoundary 契约 ----------
+
+describe('verifyAudioCacheRootBoundary（真实临时目录）', () => {
+  it('真实目录 → ok；目录不存在 → missing', async () => {
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'r3playx-boundary-'))
+    try {
+      expect(await verifyAudioCacheRootBoundary(userData)).toEqual({ status: 'missing' })
+      await fs.promises.mkdir(path.join(userData, AUDIO_CACHE_DIRNAME), { recursive: true })
+      expect(await verifyAudioCacheRootBoundary(userData)).toEqual({ status: 'ok' })
+    } finally {
+      await fs.promises.rm(userData, { recursive: true, force: true })
+    }
+  })
+
+  it('lstat 类型判断被绕过时，realpath 越界仍判 unsafe', async () => {
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'r3playx-boundary-'))
+    try {
+      const escaped = path.resolve(userData, '..', 'elsewhere', AUDIO_CACHE_DIRNAME)
+      const result = await verifyAudioCacheRootBoundary(userData, {
+        lstat: async () =>
+          ({ isSymbolicLink: () => false, isDirectory: () => true }) as fs.Stats,
+        realpath: async p => (p.endsWith(AUDIO_CACHE_DIRNAME) ? escaped : p),
+      })
+      expect(result.status).toBe('unsafe')
+    } finally {
+      await fs.promises.rm(userData, { recursive: true, force: true })
+    }
+  })
 })
 
 // ---------- cache.ts 串行协调器：并发交错线性化 ----------
@@ -522,6 +650,33 @@ describe('cache.ts 一致性协调器（mock electron/db/store/log 引入真实�
     expect(await fs.promises.readdir(path.join(cacheDir(), 'nested'))).toEqual(['7-1.mp3'])
     expect(harness.fakeDb.calls.truncate).toBeGreaterThan(0)
     expect(harness.fakeDb.calls.vacuum).toBeGreaterThan(0)
+  })
+
+  it('B3：clearAudioCache 拒绝越过 junction/symlink 边界：外部文件、DB 行、truncate 全部不动', async () => {
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'r3playx-outside-'))
+    try {
+      fs.writeFileSync(path.join(outsideDir, '98-320000.mp3'), 'sentinel-audio')
+      harness.fakeDb.rows = [
+        { id: 98, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 1 },
+      ]
+      fs.symlinkSync(outsideDir, cacheDir(), process.platform === 'win32' ? 'junction' : 'dir')
+
+      await cache.clearAudioCache()
+
+      // 边界外哨兵文件与 DB 行 100% 完整保留；不 truncate、不 vacuum、不精准清行
+      expect(fs.existsSync(path.join(outsideDir, '98-320000.mp3'))).toBe(true)
+      expect(fs.readFileSync(path.join(outsideDir, '98-320000.mp3'), 'utf8')).toBe(
+        'sentinel-audio'
+      )
+      expect(harness.fakeDb.rows).toHaveLength(1)
+      expect(harness.fakeDb.calls.truncate).toBe(0)
+      expect(harness.fakeDb.calls.vacuum).toBe(0)
+      expect(harness.fakeDb.calls.deleteFileRows).toHaveLength(0)
+    } finally {
+      await fs.promises.rm(cacheDir(), { recursive: true, force: true })
+      await fs.promises.rm(outsideDir, { recursive: true, force: true })
+      harness.fakeDb.rows = []
+    }
   })
 
   it('getAudio 命中时按物理文件键触碰 queriedAt，不波及其他档位', async () => {

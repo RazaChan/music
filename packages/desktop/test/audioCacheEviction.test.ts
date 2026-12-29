@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   AUDIO_CACHE_LIMIT_PRESETS_MB,
   AudioCacheEvictionRow,
@@ -7,6 +7,17 @@ import {
   parseCacheAudioFileName,
   planAudioCacheEviction,
 } from '../main/utils/audioCacheEviction'
+
+// audioCacheEviction.ts 引入 ../log（electron-log），纯算法测试须屏蔽其副作用
+vi.mock('../main/log', () => ({
+  default: {
+    info: () => undefined,
+    error: () => undefined,
+    warn: () => undefined,
+    debug: () => undefined,
+    verbose: () => undefined,
+  },
+}))
 
 describe('normalizeAudioCacheLimitMB', () => {
   it('accepts null (unlimited) and the five preset integers', () => {
