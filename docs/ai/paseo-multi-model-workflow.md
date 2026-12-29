@@ -69,6 +69,10 @@
   ```
   `daemon.agentProfiles` 支持热重载，无需重启 Daemon。
 
+> **重要机制提醒（Paseo 官方行为）**：
+> 1. **Profile 是「一次性填表预设」，不是持久绑定标签**：在模型选择器里点选 `Planner-Kimi` 或 `Planner-Neon` 后，底栏会展开显示具体的模型、思考档位和模式（例如 `Gemini Neon · High · Auto` 或 `Claude · High · Plan`），这是正常设计，并不代表没选上。
+> 2. **`System prompt` 仅对「新建空白会话」生效**：在**已经运行中的旧会话**里点选 Profile，Paseo 只会切换模型/档位/模式，**会忽略该 Profile 的 `System prompt`**。因此每次开新的 Stage 1 规划时，请先点 **New Agent（新建会话）**，在发第一条消息前选对应 Planner Profile；若在旧会话里直接开始，请在消息里直接粘贴第六章的模板 A。
+
 ### 3.2 推荐创建的 6 个标准 Profile 清单
 
 #### 1. `Planner-Kimi`（主力架构规划与拆解）
@@ -546,6 +550,7 @@ paseo wait <agent-id>
 | **fnm + `pnpm exec` 后台失灵** | 后台任务调 `pnpm exec` 报 fnm 环境变量错误（见 `backlog.md` §40/§45） | 打包或审计脚本尽量直调 `node <script>` 或按 `paseo.json` 终端会话执行 |
 | **Tailwind v4 `@theme` 静默失效** | 写了 `dark:bg-neutral-900` 编译不报错但暗色变白底 | 写样式前先查 `packages/web/styles/global.css` `@theme` 色板，由 Reviewer 抽查 |
 | **Archive Worktree 删掉忽略文件** | 归档 Paseo 管理的 Worktree 会一并清理其中的 gitignored 文件（含临时测试产物/日志） | 归档前先确认需要的验收报告、截图或改动已合流或拷回主目录 |
+| **在旧会话切换 Profile 丢 System prompt** | 在已运行的会话里点选 `Planner-Kimi`，底栏变了但模型似乎没遵守 Profile 里的红线指令 | Paseo 仅在**新建会话发第一条消息前**应用 Profile 的 `systemPrompt`；新规划请先开新会话再选 Profile，或在消息里贴模板 A |
 | **跨模型交接丢思考链** | 从 Neon / Kimi 直接丢一句「继续做」给 Sol / Helium，导致推翻既有设计 | 永远走 `/paseo-handoff` 或模板 B，把「已定决策 + 已排除方案 + 红线」显式落盘到 `docs/ai/plans/` |
 
 ---
