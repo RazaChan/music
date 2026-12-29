@@ -193,33 +193,45 @@ function Cache() {
     }
   }, [])
 
+  const syncAudioCacheState = useCallback(
+    async (
+      expectedLimitSeq: number,
+      expectedSizeSeq: number,
+      isActive: () => boolean = () => true
+    ) => {
+      const ipcRenderer = window.ipcRenderer
+      if (!ipcRenderer) return
+      const [sizeResult, limitResult] = await Promise.allSettled([
+        ipcRenderer.invoke(IpcChannels.GetAudioCacheSize),
+        ipcRenderer.invoke(IpcChannels.GetAudioCacheLimit),
+      ])
+      if (!mountedRef.current || !isActive()) return
+      if (
+        sizeResult.status === 'fulfilled' &&
+        cacheSizeSeqRef.current === expectedSizeSeq &&
+        typeof sizeResult.value === 'string'
+      ) {
+        setAudioCacheSize(sizeResult.value)
+      }
+      if (limitResult.status === 'fulfilled' && requestSeqRef.current === expectedLimitSeq) {
+        setAudioCacheLimit(limitMBToValue(limitResult.value))
+      }
+    },
+    []
+  )
+
   useEffect(() => {
     if (!isElectron || !window.ipcRenderer) return
     let cancelled = false
     const initLimitSeq = requestSeqRef.current
     const initSizeSeq = cacheSizeSeqRef.current
 
-    void Promise.allSettled([
-      window.ipcRenderer.invoke(IpcChannels.GetAudioCacheSize),
-      window.ipcRenderer.invoke(IpcChannels.GetAudioCacheLimit),
-    ]).then(([sizeResult, limitResult]) => {
-      if (cancelled || !mountedRef.current) return
-      if (
-        sizeResult.status === 'fulfilled' &&
-        cacheSizeSeqRef.current === initSizeSeq &&
-        typeof sizeResult.value === 'string'
-      ) {
-        setAudioCacheSize(sizeResult.value)
-      }
-      if (limitResult.status === 'fulfilled' && requestSeqRef.current === initLimitSeq) {
-        setAudioCacheLimit(limitMBToValue(limitResult.value))
-      }
-    })
+    void syncAudioCacheState(initLimitSeq, initSizeSeq, () => !cancelled)
 
     return () => {
       cancelled = true
     }
-  }, [isElectron])
+  }, [isElectron, syncAudioCacheState])
 
   const handleAudioCacheLimitChange = useCallback(
     async (value: string) => {
@@ -246,9 +258,10 @@ function Cache() {
       } catch {
         if (!mountedRef.current || seq !== requestSeqRef.current) return
         toast.error(t('settings.audio-cache-limit-update-failed'))
+        await syncAudioCacheState(seq, sizeSeq)
       }
     },
-    [t]
+    [syncAudioCacheState, t]
   )
 
   if (!isElectron) return null
