@@ -7,17 +7,18 @@
   "turnAfter": {
     "enabled": true,
     "skipBackground": true,
+    "skipChildAgents": true,
     "skipModes": ["plan"],
     "skipTitlePrefixes": ["[Advisor", "[Review", "[Plan"],
     "onlyWhenOutcome": "completed",
     "maxAutoRetriesPerDiff": 2,
-    "onFail": "send",
+    "onFail": "notify",
     "onPass": "silent",
     "commandTimeoutMs": 180000,
     "rules": [
       {
         "name": "web-gate",
-        "match": ["packages/web/**", "packages/shared/**"],
+        "match": ["packages/web/**"],
         "ignore": ["**/*.md"],
         "commands": [
           "pnpm --filter web exec vitest run",
@@ -26,7 +27,7 @@
       },
       {
         "name": "desktop-gate",
-        "match": ["packages/desktop/**", "packages/shared/**"],
+        "match": ["packages/desktop/**"],
         "ignore": ["**/*.md"],
         "commands": [
           "pnpm --filter desktop exec vitest run",
@@ -35,10 +36,20 @@
       },
       {
         "name": "server-gate",
-        "match": ["packages/server/**", "packages/shared/**"],
+        "match": ["packages/server/**"],
         "ignore": ["**/*.md"],
         "commands": [
           "pnpm --filter server test",
+          "pnpm --filter server exec tsc --noEmit"
+        ]
+      },
+      {
+        "name": "shared-types-gate",
+        "match": ["packages/shared/**"],
+        "ignore": ["**/*.md"],
+        "commands": [
+          "pnpm --filter web test:types",
+          "pnpm --filter desktop test:types",
           "pnpm --filter server exec tsc --noEmit"
         ]
       }

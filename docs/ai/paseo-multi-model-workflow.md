@@ -34,13 +34,21 @@
 | **规划拆解** (Planner) | **GPT-6.3 Astra** | `codex/gpt-6.3-astra` | 复杂架构决策、疑难根因、跨模块迁移推理极强 | 成本最高；自主拆子代理偶有过度发散 | **高难规划 / 双审委员会** |
 | **执行编码** (Executor) | **GPT-6.2 Sol** *(注：官方名 Sol)* | `codex/gpt-6.2-sol` | 稳健单兵、复杂业务逻辑内聚度高、输出精炼，单任务实际 Token 账单往往更省 | 并行大吞吐不如 Helium | **首选（核心逻辑/IPC/状态机）** |
 | **执行编码** (Executor) | **Gemini Helium** | `better-paseo-antigravity/gemini-helium` | 高吞吐、低延迟、重复读文件显著减少；最适合多 Worktree 并行“工蜂” | 复杂边界设计需依赖清晰的 Planner 契约 | **首选（前端 UI / 单测 / 并行拆单）** |
-| **执行编码** (Executor) | **Kimi for Coding** | `claude/kimi-for-coding`（首选）<br>备选：`pi/kimi-coding/kimi-for-coding-highspeed` | 超长程多文件连续重构耐力强（跨模块大改动） | 需给清边界，防止顺手改动范围外代码 | **首选（跨文件重构 / 长程任务）** |
+| **执行编码** (Executor) | **Kimi K3.2 Flash** | `claude/k3.2-flash`（首选）<br>高速旗舰备选：`claude/k3.1-pro-highspeed`（2× 消耗） | 1M 上下文、全新均衡高速编码主力，取代即将于 2027-01-12 下线的 `kimi-for-coding` 与即将下线的 `k3` | 需给清边界，防止顺手改动范围外代码；日常思考档位推荐 `high`（小改可切 `low`） | **首选（跨文件重构 / 长程任务）** |
 | **独立验收** (Reviewer) | **GPT-6.3 Astra** | `codex/gpt-6.3-astra` | 边界条件、并发竞态、安全红线和代码异味捕捉最严苛 | 偶有评论冗长、过度吹毛求疵，需限定分级标准（Blocker / Suggestion） | **首选（独立终审门禁）** |
 | **独立验收** (Reviewer) | **Kimi K3.1 Pro** | `claude/k3.1-pro[1m]` | 1M 上下文可一次通读大 Diff + 关联文档，审查全局一致性极佳 | 若规划已用 Kimi，验收应避开同家族 | **次选（非 Kimi 规划时的二审）** |
 | **独立验收** (Reviewer) | **Gemini Neon** | `better-paseo-antigravity/gemini-4-neon` | 工具链调用顺手、适合跑自动化校验+汇总审查报告 | 不要用来验收 Neon 自己规划或 Helium 执行的高风险改动 | **轻量预审 / 门禁汇总** |
 
-> **为什么本机 Kimi 优先选 `claude` 通路？**  
-> 实测本机 `claude`、`pi`、`qoder-cn`、`workbuddy-code` 四条通路都能调 Kimi，但 `claude` 通路同时具备：**① 原生 `plan` 只读模式**、**② 1M 上下文标识（`k3.1-pro[1m]`）**、**③ 最完整的 Paseo MCP 工具与 Skills 支持**。如果追求极致速度，执行层也可备选 `pi/kimi-coding/kimi-for-coding-highspeed`。
+> **为什么本机 Kimi 优先选 `claude` 通路，以及思考档位真实映射（2026-12-30 实测验证）？**  
+> 本机 `~/.claude/settings.json` 已将 Claude 槽位对接至 Kimi Code 当前全部 3 个长期有效模型（Opus=`k3.1-pro`、Fable=`k3.1-pro-highspeed`、Sonnet/Haiku/默认=`k3.2-flash`，1M 上下文 `1048576`；已排除 2027-01-12 下线的 `kimi-for-coding`/`kimi-for-coding-highspeed` 与即将下线的 `k3`/`k3-256k`），同时具备原生 `plan` 只读模式与完整的 Paseo MCP 工具支持。
+>
+> **Claude Code ↔ Kimi Code 思考档位实测对照**（`api.kimi.com/coding` 原生仅支持 `low` / `high` / `max` 三档，且 `thinking_type: "only"` 不可关闭）：
+> - `low` → 原生 **`low`**（最快最省，适合简单改文案/单测）
+> - `medium` → 兼容层映射至 **`high`（偏轻）**（不会退化成 `max`）
+> - `high` → 原生 **`high`**（**官方与实测主力默认档**）
+> - `xhigh` / `max` → 均映射至原生 **`max`**（Kimi 无独立 `xhigh`，特难架构请直接选 `max`）
+> - `off` → **关不掉思考**（Claude CLI 仍带 `effort: "high"` 或触发 400），请勿使用
+> - **注意**：请勿在 `~/.claude/settings.json` 中写死 `CLAUDE_CODE_EFFORT_LEVEL=max`，否则会把 Paseo Profile 的 `high` 顶成 `max` 导致单轮耗时暴涨。
 
 ---
 
@@ -51,7 +59,7 @@
 | 场景 | 规划 + 主控 (Planner) | 执行编码 (Executor) | 独立验收 (Reviewer) | 典型 R3PLAYX 任务示例 |
 |---|---|---|---|---|
 | **方案 A：日常主力流（最推荐）** | **Kimi K3.1 Pro** (`claude/k3.1-pro[1m]`) 或 **Gemini Neon** | **GPT-6.2 Sol**（逻辑/主进程）或 **Gemini Helium**（UI/单测） | **GPT-6.3 Astra**（若执行是 Sol，则改由 **Kimi K3.1 Pro** 验收） | 新增功能模块、UI 优化、补特征测试、常规 Bug 修复 |
-| **方案 B：高风险加固流** | **`/paseo-committee` 双脑会诊**：Kimi K3.1 Pro + GPT-6.3 Astra | **GPT-6.2 Sol** 或 **Kimi for Coding** | **GPT-6.3 Astra**（终审）+ **Gemini Neon**（跑门禁/汇总证据） | `player.ts` 播放状态机、IPC 契约、SQLite schema、离线/下载安全链路、双端路由同步 |
+| **方案 B：高风险加固流** | **`/paseo-committee` 双脑会诊**：Kimi K3.1 Pro + GPT-6.3 Astra | **GPT-6.2 Sol** 或 **Kimi K3.2 Flash** | **GPT-6.3 Astra**（终审）+ **Gemini Neon**（跑门禁/汇总证据） | `player.ts` 播放状态机、IPC 契约、SQLite schema、离线/下载安全链路、双端路由同步 |
 | **方案 C：多任务并行流** | **Gemini Neon**（主控拆解 + 派发多个 Worktree） | 多个 **Gemini Helium**（按独立 Worktree 并行） | **GPT-6.3 Astra**（逐分支独立审查 Diff） | 同时推进多个低耦合需求（如：歌单筛选 + 歌词交互 + 多语言补全 + 单测补齐） |
 
 ---
@@ -78,7 +86,7 @@
 #### 1. `Planner-Kimi`（主力架构规划与拆解）
 - **Provider / Model**：`claude` / `k3.1-pro[1m]`
 - **Mode**：`plan`（强制只读，绝不直接改代码）
-- **Thinking**：`high`（跨模块重设计可临时调 `xhigh`）
+- **Thinking**：`high`（跨模块重设计可临时调 `max`；Kimi 无独立 `xhigh`）
 - **When to use (`notes`)**：
   ```text
   Use for requirement analysis, architecture design, task decomposition, and writing implementation plans with explicit file scopes and acceptance criteria. Read-only planning role; never use for direct code edits.
@@ -134,10 +142,10 @@
   Strictly follow the provided plan contract and file list. Before using Tailwind dark/neutral classes, verify the color token exists in packages/web/styles/global.css @theme (e.g., neutral-900 is unset). Run focused vitest (`exec vitest run`) and `test:types` before reporting back.
   ```
 
-#### 5. `Exec-KimiCode`（长程多文件重构执行）
-- **Provider / Model**：`claude` / `kimi-for-coding`（极速备选：`pi` / `kimi-coding/kimi-for-coding-highspeed`）
+#### 5. `Exec-KimiFlash`（长程多文件重构与高速编码执行）
+- **Provider / Model**：`claude` / `k3.2-flash`（高速旗舰备选：`claude` / `k3.1-pro-highspeed`；旧 `kimi-for-coding` 将于 2027-01-12 退役）
 - **Mode**：`acceptEdits`（或 `auto`）
-- **Thinking**：`high`
+- **Thinking**：`high`（Kimi 原生均衡编码甜点；小改/单测可切 `low`）
 - **When to use (`notes`)**：
   ```text
   Use for long-horizon multi-file refactoring, cross-package migrations, and large scoped implementations inside an isolated worktree.
@@ -327,7 +335,7 @@ flowchart TD
     P1 --> G1{"人工确认计划?\n(文件清单 / 边界 / 验收条款)"}
     G1 -->|需调整| S1
     G1 -->|确认通过| S2
-    S2["Stage 2: 隔离执行编码\ncreate_workspace (New worktree)\n/paseo-handoff 派发 Exec-Sol / Exec-Helium / Exec-KimiCode"] --> S2B["执行者实现 + 跑聚焦门禁\nvitest run / test:types / lint"]
+    S2["Stage 2: 隔离执行编码\ncreate_workspace (New worktree)\n/paseo-handoff 派发 Exec-Sol / Exec-Helium / Exec-KimiFlash"] --> S2B["执行者实现 + 跑聚焦门禁\nvitest run / test:types / lint"]
     S2B --> S3["Stage 3: 跨家族独立验收 (只读)\nReviewer-Astra 或 异家族二审\n检查 git diff + 重跑门禁 + 核对红线"]
     S3 --> G2{"验收裁决"}
     G2 -->|BLOCKED\n附具体文件行号与复现| FIX["回炉原 Executor\n(最多 2 轮; 超 2 轮退回 Planner 重规划)"]
@@ -358,7 +366,7 @@ flowchart TD
 1. **为每个子任务建独立 Worktree**（可由主控 `Planner-Neon` 自动调 `create_workspace` + `create_agent`，也可以你直接在 Paseo 点 **New workspace → Isolation: New worktree → Branch off `refs/heads/personal/razachan`**）：
    - 逻辑/主进程/IPC/复杂状态机 → 选 **`Exec-Sol`**
    - 前端组件/样式/i18n/单测/多分支并行 → 选 **`Exec-Helium`**
-   - 长程跨文件重构 → 选 **`Exec-KimiCode`**
+   - 长程跨文件重构 / 快速编码 → 选 **`Exec-KimiFlash`**
 2. **用 `/paseo-handoff` 或模板 B 派单**：把契约文档路径、红线约束、必须运行的门禁命令以及 Paseo Progress 上报指令一并塞进初始 Prompt（执行者零上下文启动）。
 3. **异步等待，不要轮询**：子代理创建后默认 `subscribe: true`，在底部 **Subagents track** 可实时看到进度；若中途发现执行者跑偏：
    - 轻微补充指令 → `send_agent_prompt` 默认 `steer`（不打断当前轮次）；
@@ -367,7 +375,7 @@ flowchart TD
 #### Stage 3：跨家族独立验收与硬门禁（最关键防线）
 1. **触发独立审查**（绝不让刚写代码的会话自己说"验收通过"）：
    - 在**同一个 Worktree** 中新开一个只读验收代理（或让主控自动创建）：
-     - 若执行者是 `Exec-Helium` 或 `Exec-KimiCode` → 验收选 **`Reviewer-Astra`**；
+     - 若执行者是 `Exec-Helium` 或 `Exec-KimiFlash` → 验收选 **`Reviewer-Astra`**；
      - 若执行者是 `Exec-Sol` → 验收选 **`Planner-Kimi`**（只读 `plan` 模式，传入模板 C）。
    - 快捷方式：在执行完的 Worktree 里也可直接调用 `/paseo-advisor --profile Reviewer-Astra` 发起二审。
 2. **验收必须包含两层证据**：
@@ -416,13 +424,13 @@ flowchart TD
 2. **子任务拆解（Ticket 01..N）**：说明哪些可并行开独立 Worktree，哪些有前后依赖；每个子任务列出**精确要修改/新增的文件路径**。
 3. **接口与数据契约**：涉及 IPC 通道、状态字段、API DTO 或双端路由时写清精确签名。
 4. **R3PLAYX 红线检查项**：逐条注明是否涉及安全三红线、IPC 三处同步、desktop/server 双路由同步、Tailwind v4 `@theme` 色板。
-5. **推荐执行 Profile**：为每个子任务标注推荐 `Exec-Sol` / `Exec-Helium` / `Exec-KimiCode` 及理由。
+5. **推荐执行 Profile**：为每个子任务标注推荐 `Exec-Sol` / `Exec-Helium` / `Exec-KimiFlash` 及理由。
 6. **硬门禁与验收标准**：列出可复现的验证命令与逐条可观测验收条件（区分单测、CDP 冒烟、桌面真机人工项）。
 ```
 
 ---
 
-### 模板 B：Executor 隔离执行派单（在新建 Worktree 中给 `Exec-Sol` / `Exec-Helium` / `Exec-KimiCode`）
+### 模板 B：Executor 隔离执行派单（在新建 Worktree 中给 `Exec-Sol` / `Exec-Helium` / `Exec-KimiFlash`）
 
 ```markdown
 ## Task
@@ -491,7 +499,7 @@ flowchart TD
 2. 先开启 Paseo Progress 看板，只读分析相关代码和 `docs/ai/backlog.md`，输出任务契约到 `docs/ai/plans/<slug>.md` 并停下来等我确认计划。
 3. 我确认计划后：
    - 基于 `refs/heads/personal/razachan` 为每个可独立推进的子任务调用 `create_workspace`（`isolation: "worktree"`, `mode: "branch-off"`）；
-   - 按任务属性选择最合适的 Executor Profile（逻辑/IPC 用 `Exec-Sol`，UI/单测/并行用 `Exec-Helium`，长程重构用 `Exec-KimiCode`）启动子代理执行，并要求它们跑完单测与类型检查；
+   - 按任务属性选择最合适的 Executor Profile（逻辑/IPC 用 `Exec-Sol`，UI/单测/并行用 `Exec-Helium`，长程重构用 `Exec-KimiFlash`）启动子代理执行，并要求它们跑完单测与类型检查；
    - 每个 Executor 完成后，在**同一个 Worktree** 内启动**跨家族的只读 Reviewer**（非 OpenAI 执行用 `Reviewer-Astra`，OpenAI 执行用 `Planner-Kimi` 只读验收）检查 `git diff` 并重跑门禁；
    - 若验收返回 `BLOCKED`，将 BLOCKER 转回原 Executor 修复并复验（最多 2 轮，超过 2 轮暂停向我汇报）；
    - 全部 `PASS` 后汇总各分支 Diff 摘要、门禁原始结果与待我真机确认项，等我指示再合流，不要私自 push 或删除 worktree。
@@ -552,6 +560,8 @@ paseo wait <agent-id>
 | **Archive Worktree 删掉忽略文件** | 归档 Paseo 管理的 Worktree 会一并清理其中的 gitignored 文件（含临时测试产物/日志） | 归档前先确认需要的验收报告、截图或改动已合流或拷回主目录 |
 | **在旧会话切换 Profile 丢 System prompt** | 在已运行的会话里点选 `Planner-Kimi`，底栏变了但模型似乎没遵守 Profile 里的红线指令 | Paseo 仅在**新建会话发第一条消息前**应用 Profile 的 `systemPrompt`；新规划请先开新会话再选 Profile，或在消息里贴模板 A |
 | **跨模型交接丢思考链** | 从 Neon / Kimi 直接丢一句「继续做」给 Sol / Helium，导致推翻既有设计 | 永远走 `/paseo-handoff` 或模板 B，把「已定决策 + 已排除方案 + 红线」显式落盘到 `docs/ai/plans/` |
+| **`repo-hooks` 门禁与多 Agent 抢发冲突** | 未先 `git commit` 就结束 turn 时，`onFail: "send"` 会自动给子代理发修复指令，且改 `packages/shared/**` 会串行跑 6 条重命令 | `.paseo/hooks.json` 已设为 `onFail: "notify"`、`skipChildAgents: true` 并拆出轻量 `shared-types-gate`（仅 3 包 `tsc`）；多 Agent 子代理统一由 Reviewer 验收把关 |
+| **`CLAUDE_CODE_EFFORT_LEVEL=max` 隐性拖慢** | `~/.claude/settings.json` 写死 `max` 时会顶掉 Paseo Profile 里的 `high`，让 Kimi 单轮暴涨至数十分钟 | 删除该全局环境变量，完全交给 Paseo Profile / 会话底栏控制；Kimi 仅用原生三档 `low` / `high` / `max`（勿选 `off` / `xhigh`） |
 
 ---
 
