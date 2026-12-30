@@ -589,10 +589,12 @@ paseo wait <agent-id>
 | LRU 最终两处加固的独立增量复审 | 已完成 | Reviewer-Astra（auto-review / high） verdict PASS、无 BLOCKER；补充真实 Vitest 24/24 通过。两个 NON-BLOCKING 边界说明已记录，未扩大本轮范围 |
 | Windows Electron 缓存上限、重启持久化与文件锁验收 | 已完成 | 当前源码独立 `qa-lru` 候选包 5/5 通过；512 MB 重启持久、超限即时裁剪、部分清理提示与大小刷新、解锁后重试均已验证；证据见 `tmp/qa-cache-lru/` |
 | 文档中的模型与 Profile 映射 | 已完成 | Planner-Kimi 统一为 `claude/k3.1-pro`（由环境变量提供 1M 上下文）；6 个 Profile 与 CLI 示例已对齐当前配置 |
+| 统一遥测与 Windows `session-logs` | 已完成 | 新增 `scripts/paseo-usage.mjs`，统一输出 turns/calls/input/cacheRead/cacheWrite/output/permissionTurns；夹具测试 2/2，真实 Neon / Claude / Codex 会话与此前人工汇总逐字段一致 |
+| 收窄 Skill 自动触发 | 已完成 | `~/.claude/settings.json` 设置 `skillOverrides.claude-api=user-invocable-only`；`session-logs` 保持自动触发，手动 `/claude-api` 仍可调用 |
 
 ### 8.2 尚未执行的优化与验收缺口
 
-> 本轮四项 P0 已全部闭环；下表仅剩 P1/P2/P3。P0 中权限与执行约束的实际节省仍需后续同规模任务对照验证。
+> 本轮四项 P0 与三项 P2 已全部闭环；下表仅剩 P1/P3。权限、执行约束与模型降档的实际节省仍需后续同规模任务对照验证。
 
 | 优先级 | 事项 | 当前状态 | 下一步 |
 |---|---|---|---|
@@ -600,11 +602,19 @@ paseo wait <agent-id>
 | **P1** | 每个 feature 使用新的主控会话 | **未执行** | 下一 feature 新建主控，使用计划文件与结构化 handoff 接续，避免跨任务重放长上下文 |
 | **P1** | 实时配额硬预检与预先声明 fallback | **部分执行** | System Prompt 已要求读取实时额度；下次派单前还需实际记录余量与 fallback，避免 Carbon 式中途配额等待和模型切换 |
 | **P1** | `Exec-Sol` 在 Desktop / IPC 核心逻辑上的对照验证 | **未执行** | 用相近任务对比本轮 Kimi 基线；本轮没有 Sol 数据，不预设其必然更快或更准 |
-| **P2** | 统一遥测与 Windows 会话日志采集 | **未执行** | 让 `session-logs` 自动识别 Paseo DB / Antigravity / Claude / Codex，使用 Node 或 Python 替代 jq 假设，并导出统一 per-turn 指标 |
-| **P2** | 收窄 Skill 自动触发 | **未执行** | 避免 harness / Profile 复盘加载完整 API 开发指南；仅加载与当前数据源和任务直接相关的 Skill |
 | **P3** | 精简子 Agent 的 GenUI 系统提示 | **未执行，低优先级** | 先验证权限事件和会话拆分收益，再测量提示词缩减是否仍有实际价值，不优先牺牲最终报告能力 |
 
 > **下一轮核心对照基线**：权限事件 **60 次 / 77.2 分钟 / 48.38M 处理 token**。权限模式与白名单调整已经完成，但节省效果尚未经过新任务实测，不能提前记为已节省。
+
+### 8.3 统一用量报告入口
+
+- **持续观测**：使用 Agent Observatory 的 Token 页和筛选后的「导出快照」，不重复建设现有面板。
+- **可复现复盘 / Antigravity**：使用 `session-logs` 附带的 Node 脚本：
+  ```powershell
+  node "<session-logs-skill>/scripts/paseo-usage.mjs" --agent <paseo-agent-id> --since <ISO> --until <ISO> --out <report.json>
+  ```
+- 报告固定包含 `sessions`、`totals`、`byProvider`、`turns` 与 `warnings`。`processedTokens` 是累计模型处理量，不是账单；Codex 输入会扣除缓存，Antigravity 权限事件按 `needs permission` 识别。
+- 不支持的 Provider（当前例如 `qoder-cn`）和缺失日志必须进入 `warnings`，不得静默当成零消耗。
 
 ---
 
