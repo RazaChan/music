@@ -252,6 +252,30 @@ class DB {
       .get(id) as TablesStructures[Tables.Audio] | undefined
   }
 
+  /** Audio 表按 (id, level) 精确删除（LRU 裁剪淘汰一个档位时用） */
+  deleteAudio(id: number, level: string) {
+    return this.sqlite
+      .prepare(`DELETE FROM ${Tables.Audio} WHERE id = ? AND level = ?`)
+      .run(id, level)
+  }
+
+  /**
+   * Audio 表按物理文件键 (id, bitRate, format) 触碰 queriedAt：
+   * 只刷新命中文件对应的行，避免同曲目多档位/多物理文件互相污染 LRU 时间。
+   */
+  touchAudioFile(id: number, bitRate: number, format: string, queriedAt: number) {
+    return this.sqlite
+      .prepare(`UPDATE ${Tables.Audio} SET queriedAt = ? WHERE id = ? AND bitRate = ? AND format = ?`)
+      .run(queriedAt, id, bitRate, format)
+  }
+
+  /** Audio 表按物理文件键 (id, bitRate, format) 删除行（缓存文件丢失/清空时精准清行） */
+  deleteAudioFileRows(id: number, bitRate: number, format: string) {
+    return this.sqlite
+      .prepare(`DELETE FROM ${Tables.Audio} WHERE id = ? AND bitRate = ? AND format = ?`)
+      .run(id, bitRate, format)
+  }
+
   upsert<T extends TableNames>(table: T, data: TablesStructures[T]) {
     // 显式列名：不依赖对象键序与表列序一致（Audio 升级为复合主键后列序已变）
     const columns = Object.keys(data)
