@@ -858,6 +858,48 @@ describe('cache.ts 一致性协调器（mock electron/db/store/log 引入真实�
     }
   })
 
+  it('unlink 执行期间的新 getAudio 按未命中返回，不读取旧文件或触碰元数据', async () => {
+    const fileName = '10-128000.mp3'
+    await writeCacheFile(fileName, 'audio')
+    fs.truncateSync(path.join(cacheDir(), fileName), 600 * 1024 * 1024)
+
+    const actualUnlink = fs.promises.unlink.bind(fs.promises)
+    let notifyStarted!: () => void
+    const started = new Promise<void>(resolve => {
+      notifyStarted = resolve
+    })
+    let releaseUnlink = () => {}
+    const unlinkSpy = vi.spyOn(fs.promises, 'unlink').mockImplementation(async file => {
+      if (path.basename(file.toString()) === fileName) {
+        notifyStarted()
+        await new Promise<void>(resolve => {
+          releaseUnlink = resolve
+        })
+      }
+      return actualUnlink(file)
+    })
+    let pruning: Promise<unknown> | undefined
+    try {
+      pruning = cache.setAudioCacheLimit(512)
+      await started
+
+      const reply = makeReply()
+      cache.getAudio(fileName, reply as unknown as FastifyReply)
+
+      expect(reply.statusCode).toBe(404)
+      expect(reply.payload).toEqual({ error: 'Audio not found' })
+      expect(harness.fakeDb.calls.touch).toHaveLength(0)
+
+      releaseUnlink()
+      await pruning
+      expect(fs.existsSync(path.join(cacheDir(), fileName))).toBe(false)
+    } finally {
+      releaseUnlink()
+      if (pruning) await pruning
+      unlinkSpy.mockRestore()
+    }
+  })
+
   it('getAudio 命中时按物理文件键触碰 queriedAt，不波及其他档位', async () => {
     harness.fakeDb.rows = [
       { id: 7, level: 'exhigh', bitRate: 320000, format: 'mp3', queriedAt: 1 },

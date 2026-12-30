@@ -48,6 +48,9 @@ class Cache {
   /** 活动流式读取租约：fileName -> 引用计数；LRU 裁剪跳过所有计数 > 0 的文件 */
   private activeAudioReads = new Map<string, number>()
 
+  /** unlink 执行期间的文件：读取入口按未命中处理，禁止新租约进入旧文件 */
+  private pendingAudioDeletions = new Set<string>()
+
   constructor() {
     //
   }
@@ -109,6 +112,7 @@ class Cache {
       // B2：静态快照只覆盖裁剪开始时刻；异步扫描期间 getAudio 新建的租约
       // 由实时回调判定，unlink 前逐候选复核
       isProtected: name => protectedFileNames.has(name) || this.activeAudioReads.has(name),
+      deletingFileNames: this.pendingAudioDeletions,
       fs: this.audioPruneFS(),
       db: this.audioPruneDB(),
     })
@@ -383,6 +387,9 @@ class Cache {
     if (!filePath || !parsed) {
       return reply.status(400).send({ error: 'Invalid filename' })
     }
+    if (this.pendingAudioDeletions.has(fileName)) {
+      return reply.status(404).send({ error: 'Audio not found' })
+    }
     const { id, bitRate, format } = parsed
 
     let size: number
@@ -566,6 +573,7 @@ class Cache {
           limitMB: normalized,
           protectedFileNames: this.activeAudioReadsSnapshot(),
           isProtected: name => this.activeAudioReads.has(name),
+          deletingFileNames: this.pendingAudioDeletions,
           fs: this.audioPruneFS(),
           db: this.audioPruneDB(),
         })

@@ -223,6 +223,8 @@ export interface AudioCachePruneDeps {
   protectedFileNames?: Iterable<string>
   /** 实时保护判定：与 protectedFileNames 叠加，在每次 unlink 前调用 */
   isProtected?: (fileName: string) => boolean
+  /** 与读取入口共享的删除中标记；unlink 期间的新读取按缓存未命中处理 */
+  deletingFileNames?: Set<string>
   fs?: AudioCachePruneFS
   db: AudioCachePruneDB
   resolvePath?: (userDataPath: string, fileName: string) => string | null
@@ -345,6 +347,7 @@ export async function executeAudioCachePrune(
     limitMB: rawLimitMB,
     protectedFileNames,
     isProtected,
+    deletingFileNames,
     fs: fsDep = defaultFS,
     db,
     resolvePath = resolveCacheAudioPath,
@@ -445,6 +448,8 @@ export async function executeAudioCachePrune(
     // B2 加固：在异步边界复核之后、unlink 之前同步再检一次实时读取租约，
     // 消除 boundaryNow await 与 unlink 之间的竞态窗口。
     if (isProtected?.(candidate.fileName)) continue
+    if (deletingFileNames?.has(candidate.fileName)) continue
+    deletingFileNames?.add(candidate.fileName)
     try {
       await fsDep.unlink(target)
     } catch (error) {
@@ -454,6 +459,8 @@ export async function executeAudioCachePrune(
         continue
       }
       // ENOENT：文件已不存在，视为清理成功，同样要清对应 DB 行
+    } finally {
+      deletingFileNames?.delete(candidate.fileName)
     }
     remainingBytes -= candidate.sizeBytes
     deletedFiles.push(candidate.fileName)

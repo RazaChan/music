@@ -313,8 +313,8 @@ function initOtherIpcMain(win: BrowserWindow | null) {
         log.warn(
           `[ipc] GetAudioCacheSize refused due to unsafe audio_cache boundary: ${boundary.reason}`
         )
-        return '0 B'
       }
+      if (boundary.status !== 'ok') return '0 B'
       const bytes = await getDirectorySize(path.join(userDataPath, './audio_cache'))
       return prettyBytes(bytes)
     } catch (error) {

@@ -1149,6 +1149,7 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 - **生产构建全绿**：`pnpm --filter desktop build` 与 `pnpm build:web` 均成功。
 - **ESLint 零新增**：新增文件 0 error，`cache.ts`/`ipcMain.ts`/`General.tsx` 与基线错误完全一致（零新增）。
 - **最终增量独立复审（2026-12-30）**：Reviewer-Astra 对 `492527a` 两处安全加固给出 `VERDICT: PASS`，无 BLOCKER；补跑 `audioCachePruneExecutor.test.ts` 真实 Vitest 24/24 通过。记录两个 NON-BLOCKING：`GetAudioCacheSize` 的 `missing` 分支仍进入目录大小统计（正常返回 `0 B`，后续可改为仅 `boundary.status === 'ok'` 时统计）；同步租约复检与 unlink 提交之间已无异步让出点，但 unlink 提交后才建立的新读取租约无法撤销已提交删除，属于既有并发边界。
+- **NON-BLOCKING 闭环（2026-12-31）**：`GetAudioCacheSize` 改为仅 `boundary.status === 'ok'` 时统计；新增 `pendingAudioDeletions` 逐文件删除标记，unlink 期间的新 `getAudio` 直接按未命中返回，不再进入旧文件或触碰元数据。新增真实交错回归用例后 Desktop 95/95、`test:types` 与生产构建通过；既有 ESLint 18 条基线不变，新增工具/测试代码零新增错误。
 
 ### Windows 真机复核（2026-12-30，通过）
 - 使用当前源码新构建的独立 `release/qa-lru/win-unpacked` 候选包与隔离用户目录，真实操作设置页并完整重启 Electron：**5/5 项通过**。
