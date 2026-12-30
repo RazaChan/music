@@ -1148,9 +1148,13 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 - **三端类型检查 0 error**：`desktop test:types`、`web test:types`、`server tsc --noEmit` 全过。
 - **生产构建全绿**：`pnpm --filter desktop build` 与 `pnpm build:web` 均成功。
 - **ESLint 零新增**：新增文件 0 error，`cache.ts`/`ipcMain.ts`/`General.tsx` 与基线错误完全一致（零新增）。
+- **最终增量独立复审（2026-12-30）**：Reviewer-Astra 对 `492527a` 两处安全加固给出 `VERDICT: PASS`，无 BLOCKER；补跑 `audioCachePruneExecutor.test.ts` 真实 Vitest 24/24 通过。记录两个 NON-BLOCKING：`GetAudioCacheSize` 的 `missing` 分支仍进入目录大小统计（正常返回 `0 B`，后续可改为仅 `boundary.status === 'ok'` 时统计）；同步租约复检与 unlink 提交之间已无异步让出点，但 unlink 提交后才建立的新读取租约无法撤销已提交删除，属于既有并发边界。
 
-### 待真机人工复核项
-- Windows Electron 实机验证：设置 512 MB 后重启持久回显、缓存超限时调低上限触发即时裁剪与大小刷新、Windows 文件占用场景下设置保留 + 部分清理提示。
+### Windows 真机复核（2026-12-30，通过）
+- 使用当前源码新构建的独立 `release/qa-lru/win-unpacked` 候选包与隔离用户目录，真实操作设置页并完整重启 Electron：**5/5 项通过**。
+- 512 MB 选择器与 `config.json` 同步保存，重启后 IPC 与 UI 均保持 512 MB。
+- 注入 3 × 300 MiB 白名单孤儿文件后，真实扫描显示 944 MB；对最旧文件施加 Windows `FileShare.None` 锁，设置仍保存为 512 MB，后续候选继续裁剪，保留锁定文件并显示「部分文件暂未清理」与 315 MB。
+- 解锁并新增另一份 300 MiB 文件重新形成超限后，原锁定最旧文件成功删除，剩余 300 MiB 文件因已低于上限而保留，大小与提示正确。证据与脚本见 `tmp/qa-cache-lru/`。
 
 ### 多模型 Worktree 协同经验（供后续任务参考）
 - **新 Worktree 缺失 `@tailwindcss/oxide-win32-x64-msvc`**：Windows 下 Paseo Worktree 的 `pnpm install` 偶发漏链可选原生包导致 Web Vitest 无法加载 Tailwind v4；从主仓 `node_modules/@tailwindcss/oxide-win32-x64-msvc` 复制到 Worktree 即可解决。

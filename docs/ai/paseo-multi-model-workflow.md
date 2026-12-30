@@ -29,14 +29,14 @@
 
 | 阶段 | 候选模型 | 本机精确 `provider/model` ID（实测） | 核心强项 | 主要短板与注意事项 | 推荐优先级 |
 |---|---|---|---|---|---|
-| **规划拆解** (Planner) | **Kimi K3.1 Pro** | `claude/k3.1-pro[1m]`（首选）<br>备选：`pi/kimi-coding/k3.1-pro`、`qoder-cn/kmodel_latest` | 1M 上下文、高杠杆规划与架构拆解定位最对口、性价比高；`claude` 通路自带原生 `plan` 只读模式 | 响应偏慢；自宣验收不可盲信 | **首选（主力规划）** |
+| **规划拆解** (Planner) | **Kimi K3.1 Pro** | `claude/k3.1-pro`（首选）<br>备选：`pi/kimi-coding/k3.1-pro`、`qoder-cn/kmodel_latest` | 1M 上下文、高杠杆规划与架构拆解定位最对口、性价比高；`claude` 通路自带原生 `plan` 只读模式 | 响应偏慢；自宣验收不可盲信 | **首选（主力规划）** |
 | **规划拆解** (Planner) | **Gemini Neon** | `better-paseo-antigravity/gemini-4-neon` | 结构化长程规划极强、原生熟悉 Antigravity/Paseo 编排与工具调用、自带 `plan` 模式 | 不可单独闭环验收；偏激进时需要明确非目标 | **并列首选（主控编排）** |
 | **规划拆解** (Planner) | **GPT-6.3 Astra** | `codex/gpt-6.3-astra` | 复杂架构决策、疑难根因、跨模块迁移推理极强 | 成本最高；自主拆子代理偶有过度发散 | **高难规划 / 双审委员会** |
 | **执行编码** (Executor) | **GPT-6.2 Sol** *(注：官方名 Sol)* | `codex/gpt-6.2-sol` | 稳健单兵、复杂业务逻辑内聚度高、输出精炼，单任务实际 Token 账单往往更省 | 并行大吞吐不如 Helium | **首选（核心逻辑/IPC/状态机）** |
 | **执行编码** (Executor) | **Gemini Helium** | `better-paseo-antigravity/gemini-helium` | 高吞吐、低延迟、重复读文件显著减少；最适合多 Worktree 并行“工蜂” | 复杂边界设计需依赖清晰的 Planner 契约 | **首选（前端 UI / 单测 / 并行拆单）** |
 | **执行编码** (Executor) | **Kimi K3.2 Flash** | `claude/k3.2-flash`（首选）<br>高速旗舰备选：`claude/k3.1-pro-highspeed`（2× 消耗） | 1M 上下文、全新均衡高速编码主力，取代即将于 2027-01-12 下线的 `kimi-for-coding` 与即将下线的 `k3` | 需给清边界，防止顺手改动范围外代码；日常思考档位推荐 `high`（小改可切 `low`） | **首选（跨文件重构 / 长程任务）** |
 | **独立验收** (Reviewer) | **GPT-6.3 Astra** | `codex/gpt-6.3-astra` | 边界条件、并发竞态、安全红线和代码异味捕捉最严苛 | 偶有评论冗长、过度吹毛求疵，需限定分级标准（Blocker / Suggestion） | **首选（独立终审门禁）** |
-| **独立验收** (Reviewer) | **Kimi K3.1 Pro** | `claude/k3.1-pro[1m]` | 1M 上下文可一次通读大 Diff + 关联文档，审查全局一致性极佳 | 若规划已用 Kimi，验收应避开同家族 | **次选（非 Kimi 规划时的二审）** |
+| **独立验收** (Reviewer) | **Kimi K3.1 Pro** | `claude/k3.1-pro` | 1M 上下文可一次通读大 Diff + 关联文档，审查全局一致性极佳 | 若规划已用 Kimi，验收应避开同家族 | **次选（非 Kimi 规划时的二审）** |
 | **独立验收** (Reviewer) | **Gemini Neon** | `better-paseo-antigravity/gemini-4-neon` | 工具链调用顺手、适合跑自动化校验+汇总审查报告 | 不要用来验收 Neon 自己规划或 Helium 执行的高风险改动 | **轻量预审 / 门禁汇总** |
 
 > **为什么本机 Kimi 优先选 `claude` 通路，以及思考档位真实映射（2026-12-30 实测验证）？**  
@@ -58,7 +58,7 @@
 
 | 场景 | 规划 + 主控 (Planner) | 执行编码 (Executor) | 独立验收 (Reviewer) | 典型 R3PLAYX 任务示例 |
 |---|---|---|---|---|
-| **方案 A：日常主力流（最推荐）** | **Kimi K3.1 Pro** (`claude/k3.1-pro[1m]`) 或 **Gemini Neon** | **GPT-6.2 Sol**（逻辑/主进程）或 **Gemini Helium**（UI/单测） | **GPT-6.3 Astra**（若执行是 Sol，则改由 **Kimi K3.1 Pro** 验收） | 新增功能模块、UI 优化、补特征测试、常规 Bug 修复 |
+| **方案 A：日常主力流（最推荐）** | **Kimi K3.1 Pro** (`claude/k3.1-pro`) 或 **Gemini Neon** | **GPT-6.2 Sol**（逻辑/主进程）或 **Gemini Helium**（UI/单测） | **GPT-6.3 Astra**（若执行是 Sol，则改由 **Kimi K3.1 Pro** 验收） | 新增功能模块、UI 优化、补特征测试、常规 Bug 修复 |
 | **方案 B：高风险加固流** | **`/paseo-committee` 双脑会诊**：Kimi K3.1 Pro + GPT-6.3 Astra | **GPT-6.2 Sol** 或 **Kimi K3.2 Flash** | **GPT-6.3 Astra**（终审）+ **Gemini Neon**（跑门禁/汇总证据） | `player.ts` 播放状态机、IPC 契约、SQLite schema、离线/下载安全链路、双端路由同步 |
 | **方案 C：多任务并行流** | **Gemini Neon**（主控拆解 + 派发多个 Worktree） | 多个 **Gemini Helium**（按独立 Worktree 并行） | **GPT-6.3 Astra**（逐分支独立审查 Diff） | 同时推进多个低耦合需求（如：歌单筛选 + 歌词交互 + 多语言补全 + 单测补齐） |
 
@@ -66,7 +66,7 @@
 
 ## 三、Step 1：在 Paseo 中配置 6 个标准 Agent Profiles（一次性完成）
 
-检查本机状态发现 `list_profiles` 当前为 **0 个**。配好 Agent Profiles 后，不仅你可以在新建会话时一键选角色，**主控 Agent 也会通过 `list_profiles` 自动读每个 Profile 的 `When to use`（`notes`）来智能派单**。
+本机当前已配置 **6 个标准 Agent Profiles**。配好 Agent Profiles 后，不仅你可以在新建会话时一键选角色，**主控 Agent 也会通过 `list_profiles` 自动读每个 Profile 的 `When to use`（`notes`）来智能派单**。
 
 ### 3.1 配置入口（二选一）
 
@@ -84,7 +84,7 @@
 ### 3.2 推荐创建的 6 个标准 Profile 清单
 
 #### 1. `Planner-Kimi`（主力架构规划与拆解）
-- **Provider / Model**：`claude` / `k3.1-pro[1m]`
+- **Provider / Model**：`claude` / `k3.1-pro`
 - **Mode**：`plan`（强制只读，绝不直接改代码）
 - **Thinking**：`high`（跨模块重设计可临时调 `max`；Kimi 无独立 `xhigh`）
 - **When to use (`notes`)**：
@@ -100,7 +100,7 @@
 
 #### 2. `Planner-Neon`（Paseo 主控编排 + 结构化规划）
 - **Provider / Model**：`better-paseo-antigravity` / `gemini-4-neon`
-- **Mode**：`auto`（作为主控会话需要调用 Paseo MCP 工具建 Worktree、派单、更新 Progress；若仅用于只读规划可切换 `plan`）
+- **Mode**：`full-access`（主控需要调用 Paseo MCP 工具建 Worktree、派单、更新 Progress；若仅用于只读规划可切换 `plan`）
 - **Thinking**：`high`
 - **When to use (`notes`)**：
   ```text
@@ -109,13 +109,13 @@
 - **System prompt**：
   ```text
   You are the Lead Orchestrator in Paseo for R3PLAYX.
-  Before delegating, always call list_profiles and match tasks to Executor/Reviewer profiles by notes.
+  Before delegating, always call list_profiles and match tasks to Executor/Reviewer profiles by notes and live quota headroom.
   Never self-approve your own or same-family edits. Enforce isolated git worktrees for code edits, keep Paseo Progress updated, and require raw verification command output plus independent cross-family review before reporting done.
   ```
 
 #### 3. `Exec-Sol`（稳健单兵执行——核心逻辑 / 主进程 / IPC）
 - **Provider / Model**：`codex` / `gpt-6.2-sol`
-- **Mode**：`auto`（或在隔离 worktree 中按需用 `auto-review`）
+- **Mode**：`auto-review`（隔离 Worktree 内执行；符合条件的审批由 auto-reviewer 处理）
 - **Thinking**：`medium`（Codex 原生默认甜点；高复杂状态机/并发根因可临时调 `high`）
 - **When to use (`notes`)**：
   ```text
@@ -130,7 +130,7 @@
 
 #### 4. `Exec-Helium`（高速并发执行——前端 UI / 组件 / 单测 / 并行工蜂）
 - **Provider / Model**：`better-paseo-antigravity` / `gemini-helium`
-- **Mode**：`accept-edits`（或 `auto`）
+- **Mode**：`auto`（自动审批安全命令，保留高风险操作审批）
 - **Thinking**：`high`（批量清理/单测可用 `medium`）
 - **When to use (`notes`)**：
   ```text
@@ -144,7 +144,7 @@
 
 #### 5. `Exec-KimiFlash`（长程多文件重构与高速编码执行）
 - **Provider / Model**：`claude` / `k3.2-flash`（高速旗舰备选：`claude` / `k3.1-pro-highspeed`；旧 `kimi-for-coding` 将于 2027-01-12 退役）
-- **Mode**：`acceptEdits`（或 `auto`）
+- **Mode**：`auto`（由分类器自动审查权限请求；配合精确安全白名单，不使用 `bypassPermissions`）
 - **Thinking**：`high`（Kimi 原生均衡编码甜点；小改/单测可切 `low`）
 - **When to use (`notes`)**：
   ```text
@@ -158,7 +158,7 @@
 
 #### 6. `Reviewer-Astra`（独立终审与验收门禁）
 - **Provider / Model**：`codex` / `gpt-6.3-astra`
-- **Mode**：`auto`（配合只读系统提示词；**禁止写文件**）
+- **Mode**：`auto-review`（配合只读系统提示词与验收命令白名单；**禁止写源码/配置/测试文件**）
 - **Thinking**：`high`（高危发布前审查调 `xhigh`）
 - **When to use (`notes`)**：
   ```text
@@ -173,7 +173,7 @@
   Classify findings strictly as BLOCKER vs NON-BLOCKING and end with explicit verdict: PASS or BLOCKED.
   ```
 
-> **提示**：当执行者是 `Exec-Sol`（OpenAI 家族）时，为保证**跨家族验收**，验收角色可改选 `Planner-Kimi`（只读 `plan` 模式，传入验收 Prompt），或额外复制一个 `Reviewer-Kimi`（`claude/k3.1-pro[1m]` + `plan` 模式）。
+> **提示**：当执行者是 `Exec-Sol`（OpenAI 家族）时，为保证**跨家族验收**，验收角色可改选 `Planner-Kimi`（只读 `plan` 模式，传入验收 Prompt），或额外复制一个 `Reviewer-Kimi`（`claude/k3.1-pro` + `plan` 模式）。
 
 ### 3.3 `config.json` 中 `daemon.agentProfiles` 参考结构（供批量导入对照）
 
@@ -187,7 +187,7 @@
         "id": "profile_planner_kimi",
         "name": "Planner-Kimi",
         "provider": "claude",
-        "model": "k3.1-pro[1m]",
+        "model": "k3.1-pro",
         "modeId": "plan",
         "thinkingOptionId": "high",
         "color": "#6366f1",
@@ -200,7 +200,7 @@
         "name": "Exec-Sol",
         "provider": "codex",
         "model": "gpt-6.2-sol",
-        "modeId": "auto",
+        "modeId": "auto-review",
         "thinkingOptionId": "medium",
         "color": "#10b981",
         "icon": "code",
@@ -212,7 +212,7 @@
         "name": "Exec-Helium",
         "provider": "better-paseo-antigravity",
         "model": "gemini-helium",
-        "modeId": "accept-edits",
+        "modeId": "auto",
         "thinkingOptionId": "high",
         "color": "#0ea5e9",
         "icon": "layers",
@@ -224,7 +224,7 @@
         "name": "Reviewer-Astra",
         "provider": "codex",
         "model": "gpt-6.3-astra",
-        "modeId": "auto",
+        "modeId": "auto-review",
         "thinkingOptionId": "high",
         "color": "#f59e0b",
         "icon": "eye",
@@ -439,6 +439,13 @@ flowchart TD
 ## Scope & Files
 - 仅修改计划中列出的文件；如发现必须改动计划外文件，先说明原因再评估最小改动。
 - 禁止顺手修复无关的历史 ESLint / TypeScript 遗留错误。
+- 每轮只完成一个小而可验证的增量，在安全 checkpoint 汇报状态；若单轮接近 20 分钟或 30K output tokens，在下一个安全 checkpoint 停止，不继续扩张本轮工作。
+- 禁止重写与本任务无关的既有分支或文件；每次提交前用任务基线检查完整 diff，仅移除自己产生的越界改动。
+
+## Execution Loop
+1. 读取当前增量涉及的精确代码与测试，确认基线 HEAD 和文件范围。
+2. 实现最小改动并运行聚焦的非 watch 测试；失败后先定位本轮引入的问题，不扩大范围。
+3. 在安全 checkpoint 记录已完成项、测试证据、剩余项和当前 HEAD；需要后续增量时从该状态继续，不重复已完成工作。
 
 ## R3PLAYX Hard Constraints
 1. 禁止运行 watch 模式测试，统一用 `pnpm --filter <pkg> exec vitest run`。
@@ -521,21 +528,21 @@ paseo workspace create `
   --base refs/heads/personal/razachan
 
 # 2. 用 Kimi K3.1 Pro (1M) 只读规划
-paseo run --provider "claude/k3.1-pro[1m]" --mode plan --thinking high `
+paseo run --provider "claude/k3.1-pro" --mode plan --thinking high `
   --title "[Plan] my-task" --no-wait `
   "Read docs/ai/backlog.md and draft docs/ai/plans/my-task.md. Do NOT edit code."
 
 # 3. 用 GPT-6.2 Sol 或 Gemini Helium 在指定 Worktree 执行编码
-paseo run --provider "codex/gpt-6.2-sol" --mode auto --thinking high `
+paseo run --provider "codex/gpt-6.2-sol" --mode auto-review --thinking medium `
   --workspace <workspace-id> --title "[Exec-Sol] my-task" --no-wait `
   "Implement docs/ai/plans/my-task.md strictly and run vitest + test:types."
 
-paseo run --provider "better-paseo-antigravity/gemini-helium" --mode accept-edits --thinking high `
+paseo run --provider "better-paseo-antigravity/gemini-helium" --mode auto --thinking high `
   --workspace <workspace-id> --title "[Exec-Helium] ui-task" --no-wait `
   "Implement Ticket 02 in docs/ai/plans/my-task.md and run web vitest + test:types."
 
 # 4. 用 GPT-6.3 Astra 在同一 Worktree 独立只读验收
-paseo run --provider "codex/gpt-6.3-astra" --mode auto --thinking high `
+paseo run --provider "codex/gpt-6.3-astra" --mode auto-review --thinking high `
   --workspace <workspace-id> --title "[Review-Astra] my-task" --no-wait `
   "Independent review only. Do NOT edit files. Inspect git diff vs refs/heads/personal/razachan and run verification commands."
 
@@ -562,10 +569,46 @@ paseo wait <agent-id>
 | **跨模型交接丢思考链** | 从 Neon / Kimi 直接丢一句「继续做」给 Sol / Helium，导致推翻既有设计 | 永远走 `/paseo-handoff` 或模板 B，把「已定决策 + 已排除方案 + 红线」显式落盘到 `docs/ai/plans/` |
 | **`repo-hooks` 门禁与多 Agent 抢发冲突** | 未先 `git commit` 就结束 turn 时，`onFail: "send"` 会自动给子代理发修复指令，且改 `packages/shared/**` 会串行跑 6 条重命令 | `.paseo/hooks.json` 已设为 `onFail: "notify"`、`skipChildAgents: true` 并拆出轻量 `shared-types-gate`（仅 3 包 `tsc`）；多 Agent 子代理统一由 Reviewer 验收把关 |
 | **`CLAUDE_CODE_EFFORT_LEVEL=max` 隐性拖慢** | `~/.claude/settings.json` 写死 `max` 时会顶掉 Paseo Profile 里的 `high`，让 Kimi 单轮暴涨至数十分钟 | 删除该全局环境变量，完全交给 Paseo Profile / 会话底栏控制；Kimi 仅用原生三档 `low` / `high` / `max`（勿选 `off` / `xhigh`） |
+| **子 Agent 权限事件挤占主控上下文** | Executor 的每条 shell / MCP 权限请求都唤醒主控，实测一轮任务出现 60 次权限事件、77.2 分钟事件窗口与 48.38M 累计处理 token | `Exec-KimiFlash` 使用 `auto`，`Reviewer-Astra` 使用 `auto-review`；`~/.claude/settings.json` 仅白名单化只读 Git、三包固定测试/类型检查/构建及 `mcp__paseo__progress_*`，保留 commit / push / publish / 外网下载与破坏性命令审批，禁止用 `bypassPermissions` 代替精细授权 |
 
 ---
 
-## 八、参考来源
+## 八、优化执行状态（2026-12-30 复盘后同步）
+
+### 8.1 已落地并完成核验
+
+| 项目 | 当前状态 | 核验证据 |
+|---|---|---|
+| 移除全局 `CLAUDE_CODE_EFFORT_LEVEL=max` | 已完成 | 当前 `~/.claude/settings.json` 不再包含该变量，Kimi 思考档位交回 Profile 控制 |
+| 消除 Hook 双源抢发与 shared 重门禁 | 已完成 | `turnAfter.onFail=notify`、`skipChildAgents=true`；`shared-types-gate` 仅跑三包 `tsc`；插件测试 6/6 |
+| `Exec-KimiFlash` 权限模式 | 已完成 | `acceptEdits` → `auto`，模型 `k3.2-flash` 与 `high` 不变，`list_profiles` 已确认 |
+| `Reviewer-Astra` 权限模式 | 已完成 | `auto` → `auto-review`，模型 `gpt-6.3-astra` 与 `high` 不变，`list_profiles` 已确认 |
+| Claude / Kimi 安全白名单 | 已完成 | 只读 Git 新增 `rev-parse` / `worktree list`；Vitest 按 web / desktop / server 精确授权；补齐三包类型检查、desktop build、`build:web`、lint、ESLint 与 Progress MCP；commit / push / publish 仍需审批 |
+| Executor 小步输出、阶段 checkpoint 与基线 Diff 约束 | 已落地，待下轮实测 | 三个 Executor Profile 与模板 B 均已加入 20 分钟 / 30K output checkpoint、禁止无关重写及提交前基线 diff 检查；节省与防回归效果尚无新任务对照数据 |
+| `repo-hooks` 覆盖 turn 内已提交改动 | 已完成 | `turn.before` 同步捕获 HEAD，`turn.after` 比较基线到最终提交与工作区并按最终 diff 去重；修复 Paseo 0.23 Windows 完整命令 `spawn ENOENT`；测试 7/7、`tsc` 0 error、插件 reload 后 running |
+| LRU 最终两处加固的独立增量复审 | 已完成 | Reviewer-Astra（auto-review / high） verdict PASS、无 BLOCKER；补充真实 Vitest 24/24 通过。两个 NON-BLOCKING 边界说明已记录，未扩大本轮范围 |
+| Windows Electron 缓存上限、重启持久化与文件锁验收 | 已完成 | 当前源码独立 `qa-lru` 候选包 5/5 通过；512 MB 重启持久、超限即时裁剪、部分清理提示与大小刷新、解锁后重试均已验证；证据见 `tmp/qa-cache-lru/` |
+| 文档中的模型与 Profile 映射 | 已完成 | Planner-Kimi 统一为 `claude/k3.1-pro`（由环境变量提供 1M 上下文）；6 个 Profile 与 CLI 示例已对齐当前配置 |
+
+### 8.2 尚未执行的优化与验收缺口
+
+> 本轮四项 P0 已全部闭环；下表仅剩 P1/P2/P3。P0 中权限与执行约束的实际节省仍需后续同规模任务对照验证。
+
+| 优先级 | 事项 | 当前状态 | 下一步 |
+|---|---|---|---|
+| **P1** | `Planner-Neon` / `Exec-Helium` 从 `high` 降为 `medium` | **待 A/B，未改配置** | 在相近任务上对比耗时、权限事件数、累计 token、返工轮次和漏检数；没有对照数据前不全局降档 |
+| **P1** | 每个 feature 使用新的主控会话 | **未执行** | 下一 feature 新建主控，使用计划文件与结构化 handoff 接续，避免跨任务重放长上下文 |
+| **P1** | 实时配额硬预检与预先声明 fallback | **部分执行** | System Prompt 已要求读取实时额度；下次派单前还需实际记录余量与 fallback，避免 Carbon 式中途配额等待和模型切换 |
+| **P1** | `Exec-Sol` 在 Desktop / IPC 核心逻辑上的对照验证 | **未执行** | 用相近任务对比本轮 Kimi 基线；本轮没有 Sol 数据，不预设其必然更快或更准 |
+| **P2** | 统一遥测与 Windows 会话日志采集 | **未执行** | 让 `session-logs` 自动识别 Paseo DB / Antigravity / Claude / Codex，使用 Node 或 Python 替代 jq 假设，并导出统一 per-turn 指标 |
+| **P2** | 收窄 Skill 自动触发 | **未执行** | 避免 harness / Profile 复盘加载完整 API 开发指南；仅加载与当前数据源和任务直接相关的 Skill |
+| **P3** | 精简子 Agent 的 GenUI 系统提示 | **未执行，低优先级** | 先验证权限事件和会话拆分收益，再测量提示词缩减是否仍有实际价值，不优先牺牲最终报告能力 |
+
+> **下一轮核心对照基线**：权限事件 **60 次 / 77.2 分钟 / 48.38M 处理 token**。权限模式与白名单调整已经完成，但节省效果尚未经过新任务实测，不能提前记为已节省。
+
+---
+
+## 九、参考来源
 
 - Paseo 官方文档：[Agent Profiles](https://paseo.sh/docs/agent-profiles.md) · [Orchestration](https://paseo.sh/docs/orchestration.md) · [Git Worktrees](https://paseo.sh/docs/worktrees.md) · [Agent Skills](https://paseo.sh/docs/skills.md) · [Configuration Reference](https://paseo.sh/docs/reference/configuration.md)
 - 模型官方与社区实测：Gemini 4 Neon / Helium / Carbon 平台指南、Kimi K3.1 Pro / Kimi for Coding 工程实践（AgentsPulse）、GPT-6.3 Astra / GPT-6.2 Sol 编码与审查社区评测、Reddit `r/PaseoAI` 多 Agent 编排讨论
