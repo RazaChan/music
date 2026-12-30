@@ -1127,3 +1127,33 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
   - 移走已下载文件后离线冷启动点击播放，显示「已下载文件已被移动或删除」且不播放、不回退在线查询；恢复文件后再次点击播放按钮可重新本地播放。
 - 真机验收中发现并修复：离线冷启动点击已下载播放后，`PlayingNext` 仍调用 `useTracks` 请求在线曲目详情；现下载来源下禁用在线查询并用本地持久化元数据构建队列。
 
+## 51. 桌面端音频缓存容量上限与自动 LRU 淘汰（2026-12-30）
+
+基于 [`docs/ai/plans/2026-12-29-audio-cache-lru-limit.md`](plans/2026-12-29-audio-cache-lru-limit.md)（v2），采用 Paseo 多模型跨家族流程完成交付并合流回 `personal/razachan`（`9a61219` + 终审加固提交）。
+
+### 交付内容
+- **主进程 LRU 引擎与物理边界校验（`packages/desktop/main/utils/audioCacheEviction.ts`）**：
+  - 严格白名单档位 `null`（不限制）与 `[512, 1024, 2048, 4096, 8192]` MB，`Get`/`Set`/`prune` 三路强制 `normalizeAudioCacheLimitMB()`，损坏/非法值安全回落 `null`。
+  - 纯函数 `planAudioCacheEviction` 仅纳入 `audio_cache` 直接普通白名单文件；优先淘汰孤儿文件，再按物理文件级 `max(queriedAt) ASC, fileName ASC` 输出全量有序候选 `orderedCandidates`，自动跳过 `protectedFileNames`（刚落盘文件与活动读取集合）。
+  - 执行器 `executeAudioCachePrune` 与 `verifyAudioCacheRootBoundary`：扫描前与每次 `unlink` 前通过 `lstat` + `realpath` 拦截 symlink / Windows junction 与目录逃逸，在边界 `await` 之后与 `unlink` 之前同步复检实时读取租约（消除竞态窗口）；遇 `ENOENT` 清理 DB 行，遇 Windows `EBUSY/EPERM/EACCES` 保留 DB 行并上报 `pruneComplete: false` / `failedCount`。
+- **并发一致性协调器与精确 DB 操作（`packages/desktop/main/cache.ts`、`db.ts`、`store.ts`、`ipcMain.ts`、`packages/shared/IpcChannels.ts`）**：
+  - 单一异步串行队列保护 `setAudio` 的 finalize（rename → upsert → prune）、`setAudioCacheLimit` 与 `clearAudioCache`；引入 `clearGeneration` 代际号确保 Clear 返回后并发旧写入放弃落盘；`setAudio` 改用 `${id}-${randomUUID()}.download` 消除同 id 临时文件碰撞。
+  - `db.ts` 新增物理文件级 `deleteAudio(id, level)`、`touchAudioFile(id, bitRate, format, queriedAt)`、`deleteAudioFileRows(id, bitRate, format)`；`cache.getAudio` 维护 `activeAudioReads` 流读取租约（stream `close`/`error` 释放）。
+  - `IpcChannels.ts` 三处同步新增 `GetAudioCacheLimit` 与 `SetAudioCacheLimit`；`GetAudioCacheSize` 入口增加 `verifyAudioCacheRootBoundary` 守卫，边界不安全时拒绝扫描并回落 `'0 B'`。
+- **桌面设置页 UI 与状态一致化（`packages/web/pages/Settings/General.tsx`、`i18n/locales/*.json`）**：
+  - 仅在桌面端渲染「音频缓存上限」选择器（复用 `Controls.tsx` `Select<string>`），双序号守卫（`requestSeqRef` + `cacheSizeSeqRef`）与卸载守卫防乱序覆盖；`pruneComplete: false` 保留新上限并提示部分清理；IPC 失败时 `toast.error` 并通过 `syncAudioCacheState` 回读主进程真实状态。
+
+### 门禁与验证（2026-12-30 合流后全量实测）
+- **三端单测 299/299 全绿**：Desktop 11 文件 / 94 用例（+`audioCacheEviction.test.ts` 20、+`audioCachePruneExecutor.test.ts` 24）、Web 30 文件 / 193 用例（+`SettingsCache.test.tsx` 9）、Server 3 文件 / 12 用例。
+- **三端类型检查 0 error**：`desktop test:types`、`web test:types`、`server tsc --noEmit` 全过。
+- **生产构建全绿**：`pnpm --filter desktop build` 与 `pnpm build:web` 均成功。
+- **ESLint 零新增**：新增文件 0 error，`cache.ts`/`ipcMain.ts`/`General.tsx` 与基线错误完全一致（零新增）。
+
+### 待真机人工复核项
+- Windows Electron 实机验证：设置 512 MB 后重启持久回显、缓存超限时调低上限触发即时裁剪与大小刷新、Windows 文件占用场景下设置保留 + 部分清理提示。
+
+### 多模型 Worktree 协同经验（供后续任务参考）
+- **新 Worktree 缺失 `@tailwindcss/oxide-win32-x64-msvc`**：Windows 下 Paseo Worktree 的 `pnpm install` 偶发漏链可选原生包导致 Web Vitest 无法加载 Tailwind v4；从主仓 `node_modules/@tailwindcss/oxide-win32-x64-msvc` 复制到 Worktree 即可解决。
+- **跨家族独立审查高收益**：三轮跨家族只读复核实际抓到 4 类隐蔽缺陷（`CacheAPIs.Artist` 误改负载、失败后前端乐观态回退漂移、扫描/删除窗口的实时读取租约与全量候选补位、junction 物理根目录边界与 `GetAudioCacheSize` 入口守卫），建议后续核心主进程/并发改动继续沿用跨家族验收门禁。
+
+

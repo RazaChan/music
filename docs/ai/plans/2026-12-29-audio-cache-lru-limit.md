@@ -1,7 +1,7 @@
 # 任务契约：桌面端音频缓存容量上限与自动 LRU 淘汰（v2 · 已吸收 Planner-Kimi 独立复核）
 
-> 创建：2026-12-29 · 修订：2026-12-29（已纳入 `Planner-Kimi` 只读复核的 3 个 BLOCKER / 5 个 HIGH / 5 个 MEDIUM-LOW 修正）  
-> 状态：Stage 1 规划定稿，待用户确认后进入 Stage 2 Worktree 执行  
+> 创建：2026-12-29 · 修订：2026-12-30（已纳入 `Planner-Kimi` 复核并完成 Ticket 01 / Ticket 02 / 终审加固与合流）  
+> 状态：**已完成并合流至 `personal/razachan`**（合流提交 `9a61219` + 终审加固与文档回填，待人工确认后推送；详见 [`docs/ai/backlog.md`](../backlog.md) §51）  
 > 需求来源：[`docs/product/vision-design-and-roadmap.md`](../../product/vision-design-and-roadmap.md) §6 阶段 2 & [`docs/ai/backlog.md`](../backlog.md) §13  
 > 基线分支：`refs/heads/personal/razachan`（`95f63a3`）
 

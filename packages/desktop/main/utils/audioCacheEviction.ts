@@ -442,6 +442,9 @@ export async function executeAudioCachePrune(
       boundaryUnsafe = true
       break
     }
+    // B2 加固：在异步边界复核之后、unlink 之前同步再检一次实时读取租约，
+    // 消除 boundaryNow await 与 unlink 之间的竞态窗口。
+    if (isProtected?.(candidate.fileName)) continue
     try {
       await fsDep.unlink(target)
     } catch (error) {

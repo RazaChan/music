@@ -12,6 +12,7 @@ import { CacheAPIs } from '@/shared/CacheAPIs'
 import { YPMTray } from './tray'
 import { Thumbar } from './windowsTaskbar'
 import { getDirectorySize } from './utils/dirSize'
+import { verifyAudioCacheRootBoundary } from './utils/audioCacheEviction'
 import fs from 'fs'
 import path from 'path'
 import prettyBytes from 'pretty-bytes'
@@ -306,7 +307,15 @@ function initOtherIpcMain(win: BrowserWindow | null) {
    */
   handle(IpcChannels.GetAudioCacheSize, async () => {
     try {
-      const bytes = await getDirectorySize(path.join(app.getPath('userData'), './audio_cache'))
+      const userDataPath = app.getPath('userData')
+      const boundary = await verifyAudioCacheRootBoundary(userDataPath)
+      if (boundary.status === 'unsafe') {
+        log.warn(
+          `[ipc] GetAudioCacheSize refused due to unsafe audio_cache boundary: ${boundary.reason}`
+        )
+        return '0 B'
+      }
+      const bytes = await getDirectorySize(path.join(userDataPath, './audio_cache'))
       return prettyBytes(bytes)
     } catch (error) {
       log.error('[ipc] GetAudioCacheSize failed', error)

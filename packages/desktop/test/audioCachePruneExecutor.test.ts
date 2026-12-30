@@ -505,6 +505,51 @@ describe('executeAudioCachePrune（真实临时目录 + fake DB + 注入 fs）',
     ])
   })
 
+  it('B2 加固：在逐删前边界复核 await 期间新增读取租约，unlink 前同步复检并跳过该文件', async () => {
+    await writeCacheFile('1-128000.mp3')
+    await writeCacheFile('2-128000.mp3')
+    const fakeDB = makeFakeDB([
+      { id: 1, level: 'exhigh', bitRate: 128000, format: 'mp3', queriedAt: 100 },
+      { id: 2, level: 'exhigh', bitRate: 128000, format: 'mp3', queriedAt: 200 },
+    ])
+    const MiB = 400 * 1024 * 1024
+    const liveLeases = new Set<string>()
+    let lstatCalls = 0
+    const fsDep = makeFS({
+      statSizes: {
+        '1-128000.mp3': MiB,
+        '2-128000.mp3': MiB,
+      },
+    })
+
+    const result = await executeAudioCachePrune({
+      userDataPath: harness.userData,
+      limitMB: 512,
+      isProtected: name => liveLeases.has(name),
+      fs: fsDep,
+      boundaryFS: {
+        lstat: async target => {
+          lstatCalls += 1
+          // 第 1 次 lstat 为扫描入口边界检查，第 2 次为首个候选（1-128000.mp3）删除前复核；
+          // 模拟此时播放器并发建立 1-128000.mp3 的读取租约。
+          if (lstatCalls === 2) liveLeases.add('1-128000.mp3')
+          return fs.promises.lstat(target)
+        },
+      },
+      db: fakeDB,
+    })
+
+    // 1-128000.mp3 在边界复核后被同步复检跳过；继续淘汰 2-128000.mp3 达标
+    expect(result.deletedFiles).toEqual(['2-128000.mp3'])
+    expect(result.failedFiles).toEqual([])
+    expect(result.pruneComplete).toBe(true)
+    expect(result.eligibleRemainingBytes).toBe(MiB)
+    expect(await fs.promises.readdir(cacheDir())).toEqual(['1-128000.mp3'])
+    expect(fakeDB.state.rows).toEqual([
+      { id: 1, level: 'exhigh', bitRate: 128000, format: 'mp3', queriedAt: 100 },
+    ])
+  })
+
   it('B3：audio_cache 为 junction/symlink 指向外部目录时执行器拒绝任何删除（边界外文件与 DB 行 100% 保留）', async () => {
     const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'r3playx-outside-'))
     try {
