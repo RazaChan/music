@@ -14,7 +14,7 @@
 |---|---|---|
 | **1. 以 Workspaces（Git Worktree）为单位组织工作，而非单次聊天** | Paseo 官方核心架构 & `r/PaseoAI` 实践 | 每个编码任务在独立 Git worktree 中运行，避免多 Agent 并发写文件抢 `.git/index.lock` 或污染 `personal/razachan` 主工作区 |
 | **2. 异家族交叉制衡（Cross-Family Contrast）** | Paseo `/paseo-advisor`、`/paseo-committee` & 社区多模型评测 | **绝对不让执行模型自证完成**；规划、执行、验收尽量跨模型家族（Kimi / Gemini / GPT 错配），防止同源盲区和「口头宣称验收通过」 |
-| **3. 计划即不可变契约（Plan as Contract）** | Reddit & AgentsPulse 多 Agent 实战反馈 | 执行层模型（Helium / Sol / Kimi for Coding）在需求含糊时极易返工。Planner 必须输出**确切文件路径、改动边界、非目标、测试命令和验收条款**后再派单 |
+| **3. 计划即不可变契约（Plan as Contract）** | Reddit & AgentsPulse 多 Agent 实战反馈 | 执行层模型（Helium / Sol / Kimi K3.2 Flash）在需求含糊时极易返工。Planner 必须输出**确切文件路径、改动边界、非目标、测试命令和验收条款**后再派单 |
 | **4. 权限分级 + 只读隔离** | Paseo Profiles & Antigravity Orchestrator 实践 | Planner 与 Reviewer 强制只读（`plan` 模式或显式 `Do NOT edit files`）；仅 Executor 在隔离 Worktree 中拥有文件写入权限 |
 | **5. 跨模型交接必须写显式 Briefing** | Gemini / Kimi / Paseo `/paseo-handoff` 官方指南 | 跨模型交接会丢弃前序模型的 thought signature 和隐式推理上下文，必须以结构化 Handoff 模板传递上下文、已排除方案与红线 |
 | **6. 硬门禁优先于模型口头结论** | 社区验收实测 & 本仓 `backlog.md` 教训 | 验收必须核对真实 `git diff` + 自动化门禁原始输出（Vitest / `tsc` / ESLint / Build）+ 桌面真机或 CDP 冒烟证据，不接受「已验证」三个字 |
@@ -116,7 +116,7 @@
 #### 3. `Exec-Sol`（稳健单兵执行——核心逻辑 / 主进程 / IPC）
 - **Provider / Model**：`codex` / `gpt-6.2-sol`
 - **Mode**：`auto`（或在隔离 worktree 中按需用 `auto-review`）
-- **Thinking**：`high`（日常小改可用 `medium`）
+- **Thinking**：`medium`（Codex 原生默认甜点；高复杂状态机/并发根因可临时调 `high`）
 - **When to use (`notes`)**：
   ```text
   Use for implementing complex business logic, player state machines, Electron main/IPC handlers, Fastify routes, SQLite/caching logic, and tricky bug fixes in an isolated worktree.
@@ -201,7 +201,7 @@
         "provider": "codex",
         "model": "gpt-6.2-sol",
         "modeId": "auto",
-        "thinkingOptionId": "high",
+        "thinkingOptionId": "medium",
         "color": "#10b981",
         "icon": "code",
         "notes": "Use for implementing complex business logic, player state machines, Electron main/IPC handlers, Fastify routes, SQLite/caching logic, and tricky bug fixes in an isolated worktree.",
