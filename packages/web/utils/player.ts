@@ -11,6 +11,9 @@ import axios from 'axios'
 import { resizeImage } from './common'
 import { fetchPlaylistWithReactQuery } from '@/web/api/hooks/usePlaylist'
 import { fetchAlbumWithReactQuery } from '@/web/api/hooks/useAlbum'
+import { classifyAudioSourceFailure } from '@/shared/audioSourceFallback'
+import type { AudioSourceFailureReason } from '@/shared/audioSourceFallback'
+import { audioFailureKey } from './audioFailureReason'
 import { RepeatMode } from '@/shared/playerDataTypes'
 import toast from 'react-hot-toast'
 import { scrobble } from '@/web/api/user'
@@ -43,7 +46,10 @@ type AudioSourceResult = {
   id: TrackID
   quality: AudioQuality | null
   downloadError?: DownloadedAudioError
+  failureReason?: AudioSourceFailureReason
 }
+
+const navigatorOnline = () => (typeof navigator !== 'undefined' ? navigator.onLine : true)
 
 const findDownloadedItem = (id: TrackID): DownloadedItem | undefined =>
   downloaded.items.find(item => item.id === id)
@@ -106,6 +112,7 @@ export class Player {
   private _retriedTrackID: TrackID | null = null
   private _audioAttempt = 0
   failedTrackIDs: TrackID[] = []
+  failedTrackReasons: Record<TrackID, AudioSourceFailureReason> = {}
   stoppedOnPlaybackFailure = false
   originalLyricTrackID = 0
 
@@ -404,6 +411,14 @@ export class Player {
         level: settings.audioQuality,
       })
       let audio = response.data?.[0]?.url ?? null
+      if (!audio) {
+        return {
+          audio: null,
+          id: trackID,
+          quality: null,
+          failureReason: classifyAudioSourceFailure({ response, isOnline: navigatorOnline() }),
+        }
+      }
       if (audio && audio.includes('126.net')) {
         audio = audio.replace('http://', 'https://')
       }
@@ -422,12 +437,12 @@ export class Player {
             }
           : null,
       }
-    } catch {
-      // 与「无数据」分支统一返回 null，调用方只需判断 !audio
+    } catch (error) {
       return {
         audio: null,
         id: trackID,
         quality: null,
+        failureReason: classifyAudioSourceFailure({ error, isOnline: navigatorOnline() }),
       }
     }
   }
@@ -483,7 +498,9 @@ export class Player {
     const attempt = ++this._audioAttempt
     // 恢复期的 pendingSeek 拥有进度值，不能清零（见 init）
     if (this._pendingSeek === null) this._progress = 0
-    const { audio, id, quality, downloadError } = await this._fetchAudioSource(this.trackID)
+    const { audio, id, quality, downloadError, failureReason } = await this._fetchAudioSource(
+      this.trackID
+    )
 
     // 过期响应：用户已经切到别的歌了
     if (this.trackID !== id || this._audioAttempt !== attempt) return
@@ -492,7 +509,7 @@ export class Player {
         this._handleDownloadedPlaybackFailure(id, downloadError)
         return
       }
-      this._handlePlaybackFailure(id, autoplay)
+      this._handlePlaybackFailure(id, autoplay, failureReason)
       return
     }
     this.audioQuality = quality
@@ -525,7 +542,11 @@ export class Player {
    * 计入连续失败并跳下一首；连续失败达到 min(列表长度, 10) 说明整列大概率
    * 不可播（断网、VIP 限定等），暂停并提示，而不是无限跳歌。
    */
-  private _handlePlaybackFailure(id: TrackID, autoplay: boolean) {
+  private _handlePlaybackFailure(
+    id: TrackID,
+    autoplay: boolean,
+    reason: AudioSourceFailureReason = 'unknown'
+  ) {
     // 过期回调：错误回来时已经切到别的歌了
     if (this.trackID !== id) return
 
@@ -537,7 +558,13 @@ export class Player {
 
     this._consecutiveFailures += 1
     const trackListMode = this.mode === Mode.TrackList
-    if (trackListMode && !this.failedTrackIDs.includes(id)) this.failedTrackIDs.push(id)
+    if (trackListMode) {
+      if (!this.failedTrackIDs.includes(id)) this.failedTrackIDs.push(id)
+      if (reason !== 'unknown') {
+        this.failedTrackReasons = { ...this.failedTrackReasons, [id]: reason }
+      }
+    }
+    const message = reason === 'unknown' ? '无法播放此歌曲' : i18n.t(audioFailureKey(reason))
     const listLength = this.mode === Mode.FM ? this.fmTrackList.length : this.trackList.length
     const cap = Math.min(Math.max(listLength, 1), 10)
     const reachedLimit = this._consecutiveFailures >= cap
@@ -545,11 +572,11 @@ export class Player {
       this._consecutiveFailures = 0
       this._retriedTrackID = null
       this.stoppedOnPlaybackFailure = trackListMode
-      toast(reachedLimit && listLength > 1 ? '多首歌曲无法播放，已停止播放' : '无法播放此歌曲')
+      toast(reachedLimit && listLength > 1 ? '多首歌曲无法播放，已停止播放' : message)
       this.pause()
       return
     }
-    if (!trackListMode) toast('无法播放此歌曲')
+    if (!trackListMode) toast(message)
     // 推进时保留原始 autoplay 意图：恢复路径（false）的失败推进不得自动出声
     this.nextTrack(false, autoplay)
   }
@@ -571,7 +598,7 @@ export class Player {
       // onloaderror / onplayerror 可能重复触发：每个 Howl 实例只上报一次失败。
       if (failureReported || !isCurrentAttempt()) return
       failureReported = true
-      this._handlePlaybackFailure(id, autoplay)
+      this._handlePlaybackFailure(id, autoplay, 'stream_load_error')
     }
     const howler = new Howl({
       src: [url],
@@ -630,7 +657,7 @@ export class Player {
       this._consecutiveFailures = 0
       this._retriedTrackID = null
       if (this.mode === Mode.TrackList && this.failedTrackIDs.includes(id)) {
-        this.failedTrackIDs = this.failedTrackIDs.filter(trackID => trackID !== id)
+        this._clearTrackFailure(id)
       }
       // 音质元数据必须跟本次播放的 URL 一起落盘，不能按可能已变化的设置重新取流。
       if (window.ipcRenderer && !quality?.fromCache && !quality?.fromDownloaded) {
@@ -800,6 +827,7 @@ export class Player {
     this.mode = Mode.TrackList
     this.playbackSource = 'online'
     this.failedTrackIDs = []
+    this.failedTrackReasons = {}
     this._consecutiveFailures = 0
     this._retriedTrackID = null
     this.trackList = list
@@ -817,6 +845,7 @@ export class Player {
     this.playbackSource = 'downloaded'
     this.trackListSource = null
     this.failedTrackIDs = []
+    this.failedTrackReasons = {}
     this._consecutiveFailures = 0
     this._retriedTrackID = null
     this.trackList = items.map(item => item.id)
@@ -865,7 +894,7 @@ export class Player {
     if (!this.trackList.includes(trackID)) {
       return
     }
-    this.failedTrackIDs = this.failedTrackIDs.filter(id => id !== trackID)
+    this._clearTrackFailure(trackID)
     // Check whether we are deleting the content that we are playing
     if (this.track?.id != undefined && this.track?.id != trackID){
       this.trackList = this.trackList.filter(item => item != trackID)
@@ -1003,6 +1032,11 @@ export class Player {
     }
   }
 
+  private _clearTrackFailure(trackID: TrackID) {
+    this.failedTrackIDs = this.failedTrackIDs.filter(id => id !== trackID)
+    delete this.failedTrackReasons[trackID]
+  }
+
   retryFailedTrack(trackID: TrackID) {
     if (this.mode !== Mode.TrackList || !this.failedTrackIDs.includes(trackID)) return
     void this.playTrack(trackID)
@@ -1032,7 +1066,7 @@ export class Player {
     if (this.failedTrackIDs.includes(trackID)) {
       this._retriedTrackID = null
       this._consecutiveFailures = 0
-      this.failedTrackIDs = this.failedTrackIDs.filter(id => id !== trackID)
+      this._clearTrackFailure(trackID)
     }
     this._setStateToLoading()
     this._trackIndex = index

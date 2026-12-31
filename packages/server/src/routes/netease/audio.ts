@@ -2,6 +2,7 @@ import { FastifyInstance, FastifyRequest } from 'fastify'
 import NeteaseCloudMusicApi, { SoundQualityType } from '@neteasecloudmusicapienhanced/api'
 import log from '../../utils/log'
 import cache, { AUDIO_CACHE_DIR } from '../../utils/cache'
+import { buildAudioFallbackPayload } from '../../../../shared/audioSourceFallback'
 import { CacheAPIs } from '../../../../shared/CacheAPIs'
 import fs from 'fs'
 import { db, Tables, TablesStructures } from '../../utils/db'
@@ -206,17 +207,9 @@ async function audio(fastify: FastifyInstance) {
       try {
         // todo: 暂时写死的，是否开放给用户配置
         const data: any = await match(trackID, ['qq', 'pyncmd', 'bodian', 'migu', 'youtube'])
-        if (data === null || data === undefined || data?.url === '') {
-          // 是试听歌曲就把url删掉
-          if (fromNetease?.data?.[0]?.freeTrialInfo) {
-            fromNetease.data[0].url = ''
-          }
-          return reply.status(fromNetease?.code ?? 500).send(
-            fromNetease ?? {
-              code: 500,
-              message: 'no track info',
-            }
-          )
+        if (!data?.url) {
+          const { status, body } = buildAudioFallbackPayload(fromNetease, 'empty')
+          return reply.status(status).send(body)
         }
 
         cache.set(CacheAPIs.Unblock, { id: trackID, url: data?.url }, trackID)
@@ -226,16 +219,8 @@ async function audio(fastify: FastifyInstance) {
         })
       } catch (err) {
         log.error('[audio] unblock match failed', err)
-        // 是试听歌曲就把url删掉
-        if (fromNetease?.data?.[0]?.freeTrialInfo) {
-          fromNetease.data[0].url = ''
-        }
-        return reply.status(fromNetease?.code ?? 500).send(
-          fromNetease ?? {
-            code: 500,
-            message: String(err),
-          }
-        )
+        const { status, body } = buildAudioFallbackPayload(fromNetease, 'error', String(err))
+        return reply.status(status).send(body)
       }
     }
   )

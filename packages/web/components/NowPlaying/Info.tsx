@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import ArtistInline from '../ArtistsInLine'
 import Progress from './Progress'
+import { audioFailureKey } from '@/web/utils/audioFailureReason'
 import { ease } from '@/web/utils/const'
 
 /** 音质档位 → 展示标签（专有名词不翻译） */
@@ -58,7 +59,8 @@ const QualityBadge = () => {
 }
 
 const Info = () => {
-  const { track } = useSnapshot(player)
+  const { track, trackID, stoppedOnPlaybackFailure, failedTrackReasons } = useSnapshot(player)
+  const { t } = useTranslation()
   const navigate = useNavigate()
 
   const goToLyrics = () => {
@@ -89,6 +91,14 @@ const Info = () => {
 
         {/* Actual audio quality of the current source */}
         <QualityBadge />
+        {stoppedOnPlaybackFailure && track && (
+          <div
+            data-testid='now-playing-failure-reason'
+            className='mt-1.5 rounded-full bg-red-500/10 px-2 py-0.5 text-12 font-medium text-red-500 dark:bg-red-500/15 dark:text-red-200'
+          >
+            {t(audioFailureKey(failedTrackReasons[trackID]))}
+          </div>
+        )}
 
         {/* Dividing line */}
         <div className='mt-2 h-px w-2/5 bg-black/10 dark:bg-white/10'></div>

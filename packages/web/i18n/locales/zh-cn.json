@@ -8,6 +8,10 @@
   "common": {
     "retry-playback": "重试播放",
     "playback-failed": "未能播放",
+    "failure-reason-unblock-unavailable": "无可用替代音源",
+    "failure-reason-upstream-error": "音源服务异常",
+    "failure-reason-offline-uncached": "已离线，此曲未缓存",
+    "failure-reason-stream-load-error": "音频加载失败",
     "recent": "最近播放",
     "album_one": "专辑",
     "album_other": "专辑",

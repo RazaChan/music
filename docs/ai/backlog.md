@@ -1162,3 +1162,10 @@ Artist 头部的占位原本就是隐形骨架（text-transparent），未动；
 - **跨家族独立审查高收益**：三轮跨家族只读复核实际抓到 4 类隐蔽缺陷（`CacheAPIs.Artist` 误改负载、失败后前端乐观态回退漂移、扫描/删除窗口的实时读取租约与全量候选补位、junction 物理根目录边界与 `GetAudioCacheSize` 入口守卫），建议后续核心主进程/并发改动继续沿用跨家族验收门禁。
 
 
+
+## 52. 方向 D：上游音源失效时的降级体验与错误提示（2026-12-31）
+
+- `shared/audioSourceFallback.ts` 与 `shared/api/Track.ts` 约定可选的 `r3playFallback`。Desktop / Server 两份网易云音源路由统一标记试听、空结果和请求异常，清空试听地址时保留其余响应字段。
+- Web `utils/player.ts` 沿用 §49 的重试、静默跳歌和连续失败上限。仅在内存记录已确认的原因，`PlayingNext`、`NowPlaying/Info` 与停播提示共用中英文文案，未确认时沿用通用提示。
+- 验证：Desktop 98、Server 14、Web 204 项 Vitest 通过，覆盖返回体、模拟路由、分类、播放器恢复及队列和停播提示。三端类型检查、Web 生产构建通过，限定范围 ESLint 零新增。
+- **UNTESTED**：真实上游和替代源可用性、桌面真机断网与缓存命中、实际音频解码和手动重试交互。

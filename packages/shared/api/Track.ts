@@ -1,3 +1,5 @@
+import type { AudioSourceFallbackMeta } from '../audioSourceFallback'
+
 export enum TrackApiNames {
   FetchTracks = 'fetchTracks',
   FetchAudioSource = 'fetchAudioSource',
@@ -35,6 +37,7 @@ export interface FetchAudioSourceParams {
   jooxCookie?: string
 }
 export interface FetchAudioSourceResponse {
+  r3playFallback?: AudioSourceFallbackMeta
   code: number
   data: {
     br: number

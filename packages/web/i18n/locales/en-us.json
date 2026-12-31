@@ -8,6 +8,10 @@
   "common": {
     "retry-playback": "Retry playback",
     "playback-failed": "Could not play",
+    "failure-reason-unblock-unavailable": "No alternative source",
+    "failure-reason-upstream-error": "Audio service unavailable",
+    "failure-reason-offline-uncached": "Offline and not cached",
+    "failure-reason-stream-load-error": "Audio failed to load",
     "recent": "Recent",
     "artist_one": "Artist",
     "daily": "Daily",
