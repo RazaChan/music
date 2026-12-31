@@ -591,14 +591,14 @@ paseo wait <agent-id>
 | 文档中的模型与 Profile 映射 | 已完成 | Planner-Kimi 统一为 `claude/k3.1-pro`（由环境变量提供 1M 上下文）；6 个 Profile 与 CLI 示例已对齐当前配置 |
 | 统一遥测与 Windows `session-logs` | 已完成 | 新增 `scripts/paseo-usage.mjs`，统一输出 turns/calls/input/cacheRead/cacheWrite/output/permissionTurns；夹具测试 2/2，真实 Neon / Claude / Codex 会话与此前人工汇总逐字段一致 |
 | 收窄 Skill 自动触发 | 已完成 | `~/.claude/settings.json` 设置 `skillOverrides.claude-api=user-invocable-only`；`session-logs` 保持自动触发，手动 `/claude-api` 仍可调用 |
+| Planner-Neon / Exec-Helium 降档 | 已取消 | 2026-12-30 用户明确不做；两者继续保持 `high`，不再作为待办，仅在出现新的实测证据时重评 |
 
 ### 8.2 尚未执行的优化与验收缺口
 
-> 本轮四项 P0 与三项 P2 已全部闭环；下表仅剩 P1/P3。权限、执行约束与模型降档的实际节省仍需后续同规模任务对照验证。
+> 本轮四项 P0 与三项 P2 已全部闭环；P1 降档已明确取消，下表为其余 P1/P3。权限与执行约束的实际节省仍需后续同规模任务对照验证。
 
 | 优先级 | 事项 | 当前状态 | 下一步 |
 |---|---|---|---|
-| **P1** | `Planner-Neon` / `Exec-Helium` 从 `high` 降为 `medium` | **待 A/B，未改配置** | 在相近任务上对比耗时、权限事件数、累计 token、返工轮次和漏检数；没有对照数据前不全局降档 |
 | **P1** | 每个 feature 使用新的主控会话 | **未执行** | 下一 feature 新建主控，使用计划文件与结构化 handoff 接续，避免跨任务重放长上下文 |
 | **P1** | 实时配额硬预检与预先声明 fallback | **部分执行** | System Prompt 已要求读取实时额度；下次派单前还需实际记录余量与 fallback，避免 Carbon 式中途配额等待和模型切换 |
 | **P1** | `Exec-Sol` 在 Desktop / IPC 核心逻辑上的对照验证 | **未执行** | 用相近任务对比本轮 Kimi 基线；本轮没有 Sol 数据，不预设其必然更快或更准 |
