@@ -67,6 +67,7 @@ vi.mock('@/web/states/settings', () => ({
   default: { audioQuality: 'exhigh', qqCookie: '', miguCookie: '', jooxCookie: '' },
 }))
 
+import i18n from '@/web/i18n/i18n'
 import { Mode, Player, State } from '@/web/utils/player'
 import { RepeatMode } from '@/shared/playerDataTypes'
 
@@ -98,6 +99,57 @@ beforeEach(() => {
 })
 
 describe('音源失败生命周期', () => {
+  it('shows a confirmed reason on stop and clears it on successful load', async () => {
+    const p = makePlayer([11], 0)
+    mocks.fetchAudioSource.mockRejectedValue(new Error('network'))
+    await playAudio(p)
+    await vi.waitFor(() => expect(p.stoppedOnPlaybackFailure).toBe(true))
+    expect(p.failedTrackReasons).toEqual({ 11: 'upstream_error' })
+    expect(mocks.toast).toHaveBeenCalledWith(i18n.t('common.failure-reason-upstream-error'))
+
+    mocks.fetchAudioSource.mockResolvedValue({ data: [{ url: 'local.mp3' }] })
+    await playAudio(p, false)
+    fireLoad()
+    expect(p.failedTrackReasons).toEqual({})
+    expect(p.failedTrackIDs).toEqual([])
+  })
+
+  it('keeps an unconfirmed empty result generic', async () => {
+    const p = makePlayer([11], 0)
+    mocks.fetchAudioSource.mockResolvedValue({ data: [] })
+    await playAudio(p)
+    await vi.waitFor(() => expect(p.stoppedOnPlaybackFailure).toBe(true))
+    expect(p.failedTrackReasons).toEqual({})
+    expect(mocks.toast).toHaveBeenCalledWith('无法播放此歌曲')
+  })
+
+  it('reports offline cache misses and resets reasons on queue replacement', async () => {
+    const p = makePlayer([11], 0)
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      mocks.fetchAudioSource.mockRejectedValue(new Error('offline'))
+      await playAudio(p)
+      await vi.waitFor(() => expect(p.stoppedOnPlaybackFailure).toBe(true))
+      expect(p.failedTrackReasons[11]).toBe('offline_uncached')
+      p.playAList([])
+      expect(p.failedTrackReasons).toEqual({})
+    } finally {
+      online.mockRestore()
+    }
+  })
+
+  it('uses the stream error message in FM without marking the queue', async () => {
+    const p = makePlayer([], 0)
+    p.mode = Mode.FM
+    p.fmTrackList = [11]
+    await playAudio(p)
+    fireError()
+    await vi.waitFor(() => expect(mocks.howlInstances).toHaveLength(2))
+    fireError('onplayerror')
+    expect(mocks.toast).toHaveBeenCalledWith(i18n.t('common.failure-reason-stream-load-error'))
+    expect(p.failedTrackReasons).toEqual({})
+  })
+
   it('首次失败重试一次（重新取 URL），不计数、不跳歌', async () => {
     const p = makePlayer([11, 22], 0)
     await playAudio(p)
@@ -120,6 +172,7 @@ describe('音源失败生命周期', () => {
     await vi.waitFor(() => expect(p.trackIndex).toBe(1))
     expect(internals(p)._consecutiveFailures).toBe(1)
     expect(p.failedTrackIDs).toEqual([11])
+    expect(p.failedTrackReasons).toEqual({ 11: 'stream_load_error' })
     expect(p.stoppedOnPlaybackFailure).toBe(false)
     expect(mocks.toast).not.toHaveBeenCalled()
     // 跳到 22 后会为它建新 Howl
@@ -128,19 +181,23 @@ describe('音源失败生命周期', () => {
 
   it('only switches back to a skipped song when explicitly retried', async () => {
     const p = makePlayer([11, 22], 0)
-    mocks.fetchAudioSource.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ data: [] })
+    const response = { data: [], r3playFallback: { reason: 'unblock_unavailable' } }
+    mocks.fetchAudioSource.mockResolvedValueOnce(response).mockResolvedValueOnce(response)
     await playAudio(p)
     await vi.waitFor(() => expect(p.trackID).toBe(22))
     await vi.waitFor(() => expect(p.state).toBe(State.Playing))
     fireLoad()
     expect(p.failedTrackIDs).toEqual([11])
 
+    expect(p.failedTrackReasons[11]).toBe('unblock_unavailable')
+    expect(mocks.toast).not.toHaveBeenCalled()
     p.retryFailedTrack(11)
     await vi.waitFor(() => expect(p.state).toBe(State.Playing))
     fireLoad()
     expect(p.trackID).toBe(11)
     expect(p.trackList).toEqual([11, 22])
     expect(p.failedTrackIDs).toEqual([])
+    expect(p.failedTrackReasons).toEqual({})
   })
 
   it('offers retry at a failed queue tail, but not at a natural end', async () => {
@@ -183,7 +240,9 @@ describe('音源失败生命周期', () => {
     await vi.waitFor(() => expect(p.stoppedOnPlaybackFailure).toBe(true))
     expect(p.failedTrackIDs).toEqual([11])
 
+    p.failedTrackReasons = { 11: 'offline_uncached' }
     p.deleteFromPlaylist(11)
+    expect(p.failedTrackReasons).toEqual({})
     expect(p.trackList).toEqual([])
     expect(p.failedTrackIDs).toEqual([])
     expect(p.stoppedOnPlaybackFailure).toBe(false)

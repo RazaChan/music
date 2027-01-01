@@ -20,6 +20,8 @@ interface DiscoverAlbum {
   large: boolean
   /** 来源歌单名（抽样溯源，悬停显示"来自哪"） */
   source?: string
+  /** 来源歌单 ID（用于直达 /playlist/:id） */
+  sourcePlaylistId?: number
 }
 
 interface DiscoverData {
@@ -93,11 +95,13 @@ const getAlbumsFromAPI = async (cat?: string): Promise<DiscoverData> => {
   tracks.songs.forEach(t => {
     if (pickedIds.includes(t.al?.id as number)) return
     pickedIds.push(t.al?.id as number)
+    const source = trackSource.get(t.id)
     albums.push({
       id: t.al?.id as number,
       coverUrl: t.al?.picUrl as string,
       large: false,
-      source: trackSource.get(t.id),
+      source: source?.name,
+      sourcePlaylistId: source?.id,
     })
   })
 

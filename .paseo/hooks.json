@@ -1,0 +1,58 @@
+{
+  "openBefore": {
+    "enabled": true,
+    "skipBackground": true,
+    "appendPrompt": "R3PLAYX (music) 仓库级硬约束（由 repo-hooks 自动注入）：\n1. 安全三红线：歌单/专辑 description HTML 必须经 DOMPurify 净化；缓存/下载路径操作前必须先做目录收敛白名单校验；本地服务仅监听 loopback。\n2. 共享契约：修改 packages/shared/IpcChannels.ts 必须三处同步（enum / Params / Returns）；禁止在 packages/shared/interface.d.ts 中添加 export。\n3. 双路由与样式：修改 desktop/main/appServer/routes/ 下的 netease/apple-music 接口时必须核查 packages/server/src/routes/ 是否同步；Tailwind v4 颜色类先核对 packages/web/styles/global.css 的 @theme 定义（如 neutral-900 无效）。\n4. 门禁规范：禁止跑 watch 模式 vitest，统一用 pnpm --filter <pkg> exec vitest run；不顺手修改与本任务无关的历史 ESLint / TS 债。"
+  },
+  "turnAfter": {
+    "enabled": true,
+    "skipBackground": true,
+    "skipChildAgents": true,
+    "skipModes": ["plan"],
+    "skipTitlePrefixes": ["[Advisor", "[Review", "[Plan"],
+    "onlyWhenOutcome": "completed",
+    "maxAutoRetriesPerDiff": 2,
+    "onFail": "notify",
+    "onPass": "silent",
+    "commandTimeoutMs": 180000,
+    "rules": [
+      {
+        "name": "web-gate",
+        "match": ["packages/web/**"],
+        "ignore": ["**/*.md"],
+        "commands": [
+          "pnpm --filter web exec vitest run",
+          "pnpm --filter web test:types"
+        ]
+      },
+      {
+        "name": "desktop-gate",
+        "match": ["packages/desktop/**"],
+        "ignore": ["**/*.md"],
+        "commands": [
+          "pnpm --filter desktop exec vitest run",
+          "pnpm --filter desktop test:types"
+        ]
+      },
+      {
+        "name": "server-gate",
+        "match": ["packages/server/**"],
+        "ignore": ["**/*.md"],
+        "commands": [
+          "pnpm --filter server test",
+          "pnpm --filter server exec tsc --noEmit"
+        ]
+      },
+      {
+        "name": "shared-types-gate",
+        "match": ["packages/shared/**"],
+        "ignore": ["**/*.md"],
+        "commands": [
+          "pnpm --filter web test:types",
+          "pnpm --filter desktop test:types",
+          "pnpm --filter server exec tsc --noEmit"
+        ]
+      }
+    ]
+  }
+}

@@ -6,6 +6,7 @@ import { appName } from '@/desktop/main/env'
 import cache from '@/desktop/main/cache'
 import fs from 'fs'
 import youtube from '@/desktop/main/youtube'
+import { buildAudioFallbackPayload } from '@/shared/audioSourceFallback'
 import { CacheAPIs } from '@/shared/CacheAPIs'
 import { FetchTracksResponse } from '@/shared/api/Track'
 import store from '@/desktop/main/store'
@@ -236,15 +237,9 @@ async function audio(fastify: FastifyInstance) {
       }
       try {
         const data: any = await match(trackID, source)
-        if (data === null || data === undefined || data?.url === '') {
-          // 是试听歌曲就把url删掉
-          if (fromNetease?.data?.[0]?.freeTrialInfo) {
-            fromNetease.data[0].url = ''
-          }
-          // fromNetease 可能为 undefined（官方请求失败），兜底避免空响应体
-          return reply
-            .status(fromNetease?.code ?? 500)
-            .send(fromNetease ?? { code: 500, message: 'no track info' })
+        if (!data?.url) {
+          const { status, body } = buildAudioFallbackPayload(fromNetease, 'empty')
+          return reply.status(status).send(body)
         }
 
         cache.set(CacheAPIs.Unblock, { id: trackID, url: data?.url }, trackID)
@@ -254,13 +249,8 @@ async function audio(fastify: FastifyInstance) {
         })
       } catch (err) {
         log.error('[audio] unblock match failed', err)
-        // fallback: 返回网易云原始结果
-        if (fromNetease?.data?.[0]?.freeTrialInfo) {
-          fromNetease.data[0].url = ''
-        }
-        return reply
-          .status(fromNetease?.code ?? 500)
-          .send(fromNetease ?? { code: 500, message: String(err) })
+        const { status, body } = buildAudioFallbackPayload(fromNetease, 'error', String(err))
+        return reply.status(status).send(body)
       }
     }
   )

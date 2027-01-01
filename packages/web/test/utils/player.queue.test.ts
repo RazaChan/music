@@ -234,13 +234,23 @@ describe('_fetchAudioSource 的取值与净化', () => {
   it('无 url 与抛错两条失败路径统一返回 audio: null（2026-11-26 起生效）', async () => {
     mocks.fetchAudioSource.mockResolvedValue({ data: [] })
     const p = makePlayer([1], 0)
-    await expect(fetchSource(p, 1)).resolves.toEqual({ audio: null, id: 1, quality: null })
+    await expect(fetchSource(p, 1)).resolves.toEqual({
+      audio: null,
+      id: 1,
+      quality: null,
+      failureReason: 'unknown',
+    })
   })
 
   it('接口抛错被吞掉，返回 audio: null —— 这是既有行为，不要在重构中改成向上抛', async () => {
     mocks.fetchAudioSource.mockRejectedValue(new Error('network'))
     const p = makePlayer([1], 0)
-    await expect(fetchSource(p, 1)).resolves.toEqual({ audio: null, id: 1, quality: null })
+    await expect(fetchSource(p, 1)).resolves.toEqual({
+      audio: null,
+      id: 1,
+      quality: null,
+      failureReason: 'upstream_error',
+    })
   })
 })
 

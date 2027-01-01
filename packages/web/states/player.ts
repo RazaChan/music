@@ -29,7 +29,10 @@ if (!isLyricsWindow) {
     lastWrite = Date.now()
     timer = null
     try {
-      localStorage.setItem('player', JSON.stringify(player))
+      const state = JSON.stringify(player, (key, value) =>
+        key === 'failedTrackReasons' ? undefined : value
+      )
+      localStorage.setItem('player', state)
     } catch {
       /* storage unavailable — playback must not break */
     }

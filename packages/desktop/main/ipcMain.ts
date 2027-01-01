@@ -1,7 +1,7 @@
 import { BrowserWindow, ipcMain, app, shell, dialog, BrowserWindowConstructorOptions, App } from 'electron'
 import { join } from 'path'
 import store from './store'
-import { IpcChannels, IpcChannelsParams } from '@/shared/IpcChannels'
+import { IpcChannels, IpcChannelsParams, IpcChannelsReturns } from '@/shared/IpcChannels'
 import cache from './cache'
 import { cancelAudioDownload, downloadAudioToDisk, getDownloadsDir, setDownloadsDir } from './downloader'
 import downloadedAudioRegistry from './utils/downloadedAudioRegistry'
@@ -12,6 +12,7 @@ import { CacheAPIs } from '@/shared/CacheAPIs'
 import { YPMTray } from './tray'
 import { Thumbar } from './windowsTaskbar'
 import { getDirectorySize } from './utils/dirSize'
+import { verifyAudioCacheRootBoundary } from './utils/audioCacheEviction'
 import fs from 'fs'
 import path from 'path'
 import prettyBytes from 'pretty-bytes'
@@ -306,7 +307,15 @@ function initOtherIpcMain(win: BrowserWindow | null) {
    */
   handle(IpcChannels.GetAudioCacheSize, async () => {
     try {
-      const bytes = await getDirectorySize(path.join(app.getPath('userData'), './audio_cache'))
+      const userDataPath = app.getPath('userData')
+      const boundary = await verifyAudioCacheRootBoundary(userDataPath)
+      if (boundary.status === 'unsafe') {
+        log.warn(
+          `[ipc] GetAudioCacheSize refused due to unsafe audio_cache boundary: ${boundary.reason}`
+        )
+      }
+      if (boundary.status !== 'ok') return '0 B'
+      const bytes = await getDirectorySize(path.join(userDataPath, './audio_cache'))
       return prettyBytes(bytes)
     } catch (error) {
       log.error('[ipc] GetAudioCacheSize failed', error)
@@ -315,19 +324,36 @@ function initOtherIpcMain(win: BrowserWindow | null) {
   })
 
   /**
-   * 清除音频缓存：删除 audio_cache 目录内全部文件 + 清空 Audio 表。
+   * 读取音频缓存容量上限（MB，null = 不限制）。
+   * 读取路径强制 normalize：手工写入的非法值安全回落 null。
+   */
+  handle(
+    IpcChannels.GetAudioCacheLimit,
+    async (): Promise<IpcChannelsReturns[IpcChannels.GetAudioCacheLimit]> => {
+      return cache.getAudioCacheLimit()
+    }
+  )
+
+  /**
+   * 设置音频缓存容量上限并立即触发 LRU 裁剪。
+   * 设置保存与裁剪结果解耦：部分文件被锁定（EBUSY/EPERM）时设置仍生效，
+   * 由 pruneComplete/failedCount 表达裁剪完整度，UI 据此提示部分清理。
+   */
+  handle(
+    IpcChannels.SetAudioCacheLimit,
+    async (e, params): Promise<IpcChannelsReturns[IpcChannels.SetAudioCacheLimit]> => {
+      // 异常空参安全读取：params 为 undefined 时回落 null（normalize 后安全默认）
+      return cache.setAudioCacheLimit(params?.limitMB)
+    }
+  )
+
+  /**
+   * 清除音频缓存：委托 cache.clearAudioCache() 统一纳入串行协调器
+   * （代际号使并发中的旧 setAudio 写入在 finalize 时放弃落盘），
+   * 不再无视删除失败直接 truncate 全表。
    */
   handle(IpcChannels.ClearAudioCache, async () => {
-    const audioCacheDir = path.join(app.getPath('userData'), './audio_cache')
-    try {
-      const files = await fs.promises.readdir(audioCacheDir)
-      await Promise.allSettled(files.map(file => fs.promises.unlink(path.join(audioCacheDir, file))))
-    } catch (error) {
-      // 目录不存在视为已清空
-      log.info('[ipc] ClearAudioCache: audio_cache dir not found, nothing to delete')
-    }
-    db.truncate(Tables.Audio)
-    db.vacuum()
+    await cache.clearAudioCache()
   })
 
   /**

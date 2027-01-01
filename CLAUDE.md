@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+@AGENTS.md
+
 > 最后校准：2026-12-10，以 `packages/*/package.json` 为准。已知债与禁区见 `docs/ai/backlog.md`。
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.

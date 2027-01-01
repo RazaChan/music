@@ -16,6 +16,8 @@ import { useTranslation } from 'react-i18next'
 import useHoverLightSpot from '../hooks/useHoverLightSpot'
 import { motion } from 'framer-motion'
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { audioFailureKey } from '@/web/utils/audioFailureReason'
+import type { AudioSourceFailureReason } from '@/shared/audioSourceFallback'
 import { RepeatMode } from '@/shared/playerDataTypes'
 import { downloaded } from '@/web/states/downloads'
 import { buildDownloadedQueueTracks } from '@/web/utils/downloadedPlayback'
@@ -162,6 +164,7 @@ const Track = memo(
     isPlaying,
     isPlayingState,
     failed,
+    failureReason,
   }: {
     track?: Track
     index: number
@@ -171,6 +174,7 @@ const Track = memo(
     // never re-render when global player state flips.
     isPlayingState: boolean
     failed: boolean
+    failureReason?: AudioSourceFailureReason
   }) => {
     const { t } = useTranslation()
     return (
@@ -205,7 +209,7 @@ const Track = memo(
             {track?.name}
           </div>
           <div className='line-clamp-1 mt-1 text-14 font-bold text-black/80  dark:text-white/80'>
-            {failed ? t('common.playback-failed') : track?.ar.map(a => a.name).join(', ')}
+            {failed ? t(audioFailureKey(failureReason)) : track?.ar.map(a => a.name).join(', ')}
           </div>
         </div>
 
@@ -240,8 +244,16 @@ Track.displayName = 'PlayingNextTrack'
 const TrackList = ({ className }: { className?: string }) => {
   // Subscribe only to the fields we actually render — never to player.progress,
   // which ticks ~12×/s and would re-render the entire virtualized list.
-  const { trackList, trackIndex, state, fmTrackList, mode, failedTrackIDs, playbackSource } =
-    useSnapshot(player)
+  const {
+    trackList,
+    trackIndex,
+    state,
+    fmTrackList,
+    mode,
+    failedTrackIDs,
+    failedTrackReasons,
+    playbackSource,
+  } = useSnapshot(player)
   const { items: downloadedItems } = useSnapshot(downloaded)
   const trackMode = mode == Mode.TrackList
   const isDownloadedMode = playbackSource === 'downloaded'
@@ -292,9 +304,10 @@ const TrackList = ({ className }: { className?: string }) => {
         isPlaying={index === playingIndex}
         isPlayingState={index === playingIndex && isPlayingState}
         failed={trackMode && !!track && failedTrackIDs.includes(track.id)}
+        failureReason={track && failedTrackReasons[track.id]}
       />
     ),
-    [playingIndex, isPlayingState, trackMode, failedTrackIDs]
+    [playingIndex, isPlayingState, trackMode, failedTrackIDs, failedTrackReasons]
   )
 
   return (
