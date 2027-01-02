@@ -9,25 +9,30 @@ import Icon from '@/web/components/Icon'
 import { useWindowSize } from 'react-use'
 import { playerWidth, topbarHeight } from '@/web/utils/const'
 import useIsMobile from '@/web/hooks/useIsMobile'
-import { Virtuoso } from 'react-virtuoso'
+import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
 import { openTrackContextMenu, shouldActivateTrackRow } from '@/web/utils/trackActivation'
 import { isMobileViewport } from '@/web/utils/common'
 import { useTranslation } from 'react-i18next'
 import useHoverLightSpot from '../hooks/useHoverLightSpot'
 import { motion } from 'framer-motion'
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { audioFailureKey } from '@/web/utils/audioFailureReason'
 import type { AudioSourceFailureReason } from '@/shared/audioSourceFallback'
 import { RepeatMode } from '@/shared/playerDataTypes'
 import { downloaded } from '@/web/states/downloads'
 import { buildDownloadedQueueTracks } from '@/web/utils/downloadedPlayback'
 
-const FMButton = () => {
+const FMButton = ({ isFMMode }: { isFMMode: boolean }) => {
+  const { t } = useTranslation()
   const { buttonRef, buttonStyle } = useHoverLightSpot()
-  const [fm, setFM] = useState(player.mode == Mode.FM)
+  const [fm, setFM] = useState(isFMMode)
+  const label = t(isFMMode ? 'player.disable-fm' : 'player.enable-fm')
   return (
     <motion.button
+      type='button'
       ref={buttonRef}
+      aria-label={label}
+      title={label}
       onClick={() => {
         // FM开关
         player.mode = player.mode == Mode.FM ? Mode.TrackList : Mode.FM
@@ -36,7 +41,7 @@ const FMButton = () => {
       }}
       className={cx(
         'group relative text-neutral-300 transition duration-300 ease-linear',
-        player.mode == Mode.FM
+        isFMMode
           ? 'text-brand-500 opacity-100 hover:opacity-80'
           : 'text-neutral-500 opacity-60 hover:opacity-100'
       )}
@@ -49,7 +54,8 @@ const FMButton = () => {
   )
 }
 
-const RepeatButton = () => {
+const RepeatButton = ({ trackMode }: { trackMode: boolean }) => {
+  const { t } = useTranslation()
   const { buttonRef, buttonStyle } = useHoverLightSpot()
   const [repeat, setRepeat] = useState(0)
   const { repeatMode } = useSnapshot(player)
@@ -64,9 +70,18 @@ const RepeatButton = () => {
       setRepeat(2)
     }
   }, [repeatMode])
+  const label =
+    repeat === 2
+      ? t('player.disable-repeat')
+      : repeat === 1
+      ? t('player.enable-repeat-one')
+      : t('player.enable-repeat')
   return (
     <motion.button
+      type='button'
       ref={buttonRef}
+      aria-label={label}
+      title={label}
       onClick={() => {
         // 循环模式[关，开，单曲]
         const repeatloop = [RepeatMode.Off, RepeatMode.On, RepeatMode.One]
@@ -74,7 +89,7 @@ const RepeatButton = () => {
         player.repeatMode = repeatloop[(repeat + 1) % 3]
       }}
       className={cx(
-        player.mode == Mode.FM ? 'hidden' : 'block',
+        trackMode ? 'block' : 'hidden',
         'group relative transition duration-300 ease-linear',
         repeat == 0 && 'text-neutral-500 opacity-60 hover:opacity-100',
         repeat > 0 && 'text-brand-500 opacity-100 hover:opacity-80'
@@ -89,21 +104,25 @@ const RepeatButton = () => {
   )
 }
 
-const ShuffleButton = () => {
+const ShuffleButton = ({ trackMode }: { trackMode: boolean }) => {
+  const { t } = useTranslation()
   const { buttonRef, buttonStyle } = useHoverLightSpot()
-  const { repeatMode } = useSnapshot(player)
-  const [shuffle, setShuffle] = useState(repeatMode == RepeatMode.Shuffle)
+  const { shuffle } = useSnapshot(player)
+  const isShuffle = Boolean(shuffle)
+  const label = t(isShuffle ? 'player.disable-shuffle' : 'player.enable-shuffle')
   return (
     <motion.button
+      type='button'
       ref={buttonRef}
+      aria-label={label}
+      title={label}
       onClick={() => {
-        setShuffle(!shuffle)
         player.shufflePlayList()
       }}
       className={cx(
-        player.mode == Mode.FM ? 'hidden' : 'block',
+        trackMode ? 'block' : 'hidden',
         'group relative transition duration-300 ease-linear',
-        repeatMode == RepeatMode.Shuffle
+        isShuffle
           ? 'text-brand-500 opacity-100 hover:opacity-90'
           : 'text-neutral-500 opacity-60 hover:opacity-100'
       )}
@@ -115,7 +134,52 @@ const ShuffleButton = () => {
   )
 }
 
-const Header = () => {
+const LocateCurrentButton = ({
+  trackMode,
+  canLocate,
+  onLocate,
+}: {
+  trackMode: boolean
+  canLocate: boolean
+  onLocate: () => void
+}) => {
+  const { t } = useTranslation()
+  const { buttonRef, buttonStyle } = useHoverLightSpot()
+  const label = t('player.locate-current-track')
+  return (
+    <motion.button
+      type='button'
+      ref={buttonRef}
+      disabled={!canLocate}
+      aria-label={label}
+      title={label}
+      onClick={onLocate}
+      className={cx(
+        trackMode ? 'block' : 'hidden',
+        'group relative text-neutral-500 transition duration-300 ease-linear',
+        canLocate ? 'opacity-60 hover:opacity-100' : 'cursor-not-allowed opacity-30'
+      )}
+      style={buttonStyle}
+    >
+      <div className='absolute top-1/2 left-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white opacity-0 blur group-hover:opacity-100'></div>
+      <Icon name='pin' className='h-6 w-6' />
+    </motion.button>
+  )
+}
+
+const Header = ({
+  trackMode,
+  isFMMode,
+  queueCountLabel,
+  canLocate,
+  onLocateCurrent,
+}: {
+  trackMode: boolean
+  isFMMode: boolean
+  queueCountLabel: string | null
+  canLocate: boolean
+  onLocateCurrent: () => void
+}) => {
   const { t } = useTranslation()
   return (
     <div
@@ -123,14 +187,27 @@ const Header = () => {
         'absolute top-0 left-0 z-20 flex w-full items-center justify-between bg-contain bg-repeat-x px-7 pb-6 text-14 font-bold lg:px-0'
       )}
     >
-      <div className='flex '>
+      <div className='flex items-center'>
         <div className='bg-accent-color-700 mr-2 h-4 w-1 rounded-full'></div>
-        {t`player.queue`}
+        <span>{t`player.queue`}</span>
+        {queueCountLabel && (
+          <span
+            data-testid='queue-count'
+            className='ml-2 text-12 font-medium text-neutral-500 tabular-nums dark:text-neutral-400'
+          >
+            {queueCountLabel}
+          </span>
+        )}
       </div>
-      <div className='flex gap-2'>
-        <RepeatButton />
-        <ShuffleButton />
-        <FMButton />
+      <div className='flex items-center gap-2'>
+        <LocateCurrentButton
+          trackMode={trackMode}
+          canLocate={canLocate}
+          onLocate={onLocateCurrent}
+        />
+        <RepeatButton trackMode={trackMode} />
+        <ShuffleButton trackMode={trackMode} />
+        <FMButton isFMMode={isFMMode} />
       </div>
     </div>
   )
@@ -241,45 +318,29 @@ const Track = memo(
 )
 Track.displayName = 'PlayingNextTrack'
 
-const TrackList = ({ className }: { className?: string }) => {
-  // Subscribe only to the fields we actually render — never to player.progress,
-  // which ticks ~12×/s and would re-render the entire virtualized list.
-  const {
-    trackList,
-    trackIndex,
-    state,
-    fmTrackList,
-    mode,
-    failedTrackIDs,
-    failedTrackReasons,
-    playbackSource,
-  } = useSnapshot(player)
-  const { items: downloadedItems } = useSnapshot(downloaded)
-  const trackMode = mode == Mode.TrackList
-  const isDownloadedMode = playbackSource === 'downloaded'
-  const { data: tracksRaw } = useTracks(
-    { ids: trackMode ? trackList : fmTrackList },
-    !isDownloadedMode
-  )
-  const downloadedTracks = useMemo(() => {
-    if (!isDownloadedMode || !trackMode) return []
-    return buildDownloadedQueueTracks(downloadedItems, trackList)
-  }, [isDownloadedMode, trackMode, trackList, downloadedItems])
-  // Stable identity: useTracks returns a new wrapper every render, but the
-  // inner songs array only changes when ids do. Pin it so Virtuoso's data
-  // prop doesn't churn and remount rows on unrelated re-renders (e.g. when
-  // `state` flips between paused/playing).
-  const tracks = useMemo(
-    () => (isDownloadedMode ? downloadedTracks : tracksRaw?.songs ?? []),
-    [isDownloadedMode, downloadedTracks, tracksRaw?.songs]
-  )
+const TrackList = ({
+  className,
+  virtuosoRef,
+  tracks,
+  trackMode,
+  playingIndex,
+  isPlayingState,
+  failedTrackIDs,
+  failedTrackReasons,
+}: {
+  className?: string
+  virtuosoRef: React.RefObject<VirtuosoHandle | null>
+  tracks: Track[]
+  trackMode: boolean
+  playingIndex: number
+  isPlayingState: boolean
+  failedTrackIDs: readonly number[]
+  failedTrackReasons: Readonly<Record<number, AudioSourceFailureReason>>
+}) => {
   const { height } = useWindowSize()
   const isMobile = useIsMobile()
   const listHeight = height - topbarHeight - playerWidth - 24
   const listHeightMobile = height - 154 - 110 - (isIosPwa ? 34 : 0)
-
-  const playingIndex = trackMode ? trackIndex : 0
-  const isPlayingState = state === 'playing'
 
   // No scrollSeekConfiguration: real <Track> components always render during
   // scroll. Track is memoized + uses lazy <img>, so render cost is small;
@@ -318,6 +379,7 @@ const TrackList = ({ className }: { className?: string }) => {
         `)}
       >
         <Virtuoso
+          ref={virtuosoRef}
           style={{
             height: `${isMobile ? listHeightMobile : listHeight}px`,
           }}
@@ -348,10 +410,103 @@ const TrackList = ({ className }: { className?: string }) => {
 }
 
 const PlayingNext = () => {
+  // Subscribe only to the fields we actually render — never to player.progress,
+  // which ticks ~12×/s and would re-render the entire virtualized list.
+  const {
+    trackList,
+    trackIndex,
+    state,
+    fmTrackList,
+    mode,
+    failedTrackIDs,
+    failedTrackReasons,
+    playbackSource,
+  } = useSnapshot(player)
+  const { items: downloadedItems } = useSnapshot(downloaded)
+  const virtuosoRef = useRef<VirtuosoHandle>(null)
+  const trackMode = mode === Mode.TrackList
+  const isFMMode = Mode.FM !== undefined && mode === Mode.FM
+  const isDownloadedMode = playbackSource === 'downloaded'
+  const { data: tracksRaw } = useTracks(
+    { ids: trackMode ? trackList : fmTrackList },
+    !isDownloadedMode
+  )
+  const downloadedTracks = useMemo(() => {
+    if (!isDownloadedMode || !trackMode) return []
+    return buildDownloadedQueueTracks(downloadedItems, trackList)
+  }, [isDownloadedMode, trackMode, trackList, downloadedItems])
+  // Stable identity: useTracks returns a new wrapper every render, but the
+  // inner songs array only changes when ids do. Pin it so Virtuoso's data
+  // prop doesn't churn and remount rows on unrelated re-renders (e.g. when
+  // `state` flips between paused/playing).
+  const tracks = useMemo(
+    () => (isDownloadedMode ? downloadedTracks : tracksRaw?.songs ?? []),
+    [isDownloadedMode, downloadedTracks, tracksRaw?.songs]
+  )
+
+  const playingIndex = useMemo(() => {
+    if (!trackMode) return 0
+    if (
+      tracks.length === 0 ||
+      !Number.isInteger(trackIndex) ||
+      trackIndex < 0 ||
+      trackIndex >= trackList.length
+    ) {
+      return -1
+    }
+    const currentTrackID = trackList[trackIndex]
+    const renderedIDs = new Set(tracks.map(track => track?.id))
+    if (!renderedIDs.has(currentTrackID)) return -1
+    let occurrence = 0
+    for (let i = 0; i < trackIndex; i += 1) {
+      if (renderedIDs.has(trackList[i])) occurrence += 1
+    }
+    if (tracks[occurrence]?.id === currentTrackID) return occurrence
+    return tracks.findIndex(track => track?.id === currentTrackID)
+  }, [trackMode, tracks, trackIndex, trackList])
+  const isPlayingState = state === 'playing'
+  const hasValidPlayingIndex =
+    trackMode && tracks.length > 0 && playingIndex >= 0 && playingIndex < tracks.length
+  const queueCountLabel =
+    trackMode && tracks.length > 0
+      ? hasValidPlayingIndex
+        ? `${playingIndex + 1} / ${tracks.length}`
+        : `${tracks.length}`
+      : null
+
+  const handleLocateCurrent = useCallback(() => {
+    if (!hasValidPlayingIndex) return
+    const behavior: ScrollBehavior =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'auto'
+        : 'smooth'
+    virtuosoRef.current?.scrollToIndex({
+      index: playingIndex,
+      align: 'center',
+      behavior,
+    })
+  }, [hasValidPlayingIndex, playingIndex])
+
   return (
     <>
-      <Header />
-      <TrackList />
+      <Header
+        trackMode={trackMode}
+        isFMMode={isFMMode}
+        queueCountLabel={queueCountLabel}
+        canLocate={hasValidPlayingIndex}
+        onLocateCurrent={handleLocateCurrent}
+      />
+      <TrackList
+        virtuosoRef={virtuosoRef}
+        tracks={tracks}
+        trackMode={trackMode}
+        playingIndex={playingIndex}
+        isPlayingState={isPlayingState}
+        failedTrackIDs={failedTrackIDs}
+        failedTrackReasons={failedTrackReasons}
+      />
     </>
   )
 }

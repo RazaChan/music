@@ -79,6 +79,9 @@
     "mini-mode": "Mini模式",
     "exit-mini-mode": "退出Mini模式",
     "queue": "播放列表",
+    "enable-fm": "开启私人 FM",
+    "disable-fm": "退出私人 FM",
+    "locate-current-track": "定位当前曲目",
     "favorite": "喜欢歌曲",
     "volume-up": "增加音量",
     "volume-down": "减少音量"
