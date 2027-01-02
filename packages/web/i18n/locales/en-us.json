@@ -79,6 +79,9 @@
     "mini-mode": "Mini Mode",
     "exit-mini-mode": "Exit Mini Mode",
     "queue": "Queue",
+    "enable-fm": "Enable Personal FM",
+    "disable-fm": "Exit Personal FM",
+    "locate-current-track": "Locate current track",
     "volume-up": "Volume Up",
     "volume-down": "Volume Down",
     "favorite": "Favorite"
