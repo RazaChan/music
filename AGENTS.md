@@ -15,6 +15,6 @@
 5. **Tailwind v4 `@theme` tokens**: Before using dark/neutral Tailwind classes in `packages/web`, verify the color token exists in `packages/web/styles/global.css` `@theme` (e.g., `neutral-900` is unset).
 6. **Non-interactive verification & clean commands**:
    - Never run watch-mode Vitest; use `pnpm --filter <pkg> exec vitest run`.
-   - Run `pnpm test:types --filter <pkg>` for type checks (`packages/server` has no `test` script).
+   - Run `pnpm --filter <pkg> test:types` for type checks (`packages/server` has no `test` script).
    - Default `PATH` already provides Node `>=22` and `pnpm`; do not wrap commands in `eval "$(fnm env)"` or redundant `cd <worktree> &&`. Prefer clean single commands (using `--filter` / `-C` when targeting subpackages) so permission allowlists match without extra approval prompts.
    - Check `pnpm-workspace.yaml` constraints (`nodeLinker: hoisted`, `neverBuiltDependencies: better-sqlite3`) before touching dependencies; only update `pnpm-lock.yaml`.

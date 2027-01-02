@@ -16,7 +16,11 @@ const filenamesToType = (conversions: Conversion[]): Plugin => {
     if (!filenames.length) return
 
     const iconNames = filenames.map(fileName => `'${fileName.replace(/\.[^.]+$/, '')}'`)
-    await fs.writeFile(conversion.typeFile, `export type IconNames = ${iconNames.join(' | ')}`)
+    const nextContent = `export type IconNames = ${iconNames.join(' | ')}`
+    const existingContent = await fs.readFile(conversion.typeFile, 'utf8').catch(() => null)
+    if (existingContent === nextContent) return
+
+    await fs.writeFile(conversion.typeFile, nextContent)
   }
 
   const findConversion = (filePath: string) => {
@@ -29,7 +33,7 @@ const filenamesToType = (conversions: Conversion[]): Plugin => {
   return {
     name: 'vite-plugin-filenames-to-type',
     buildStart: async () => {
-      conversions.forEach(conversion => generateTypes(conversion))
+      await Promise.all(conversions.map(generateTypes))
     },
     handleHotUpdate: context => {
       const conversion = findConversion(context.file)
